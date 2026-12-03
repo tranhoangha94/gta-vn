@@ -106,10 +106,12 @@ for (const p of PRESETS) {
   o.textContent = p.name;
   presetSel.appendChild(o);
 }
-$('apiKey').value = localStorage.getItem('rc_api_key') || import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '';
+// Token can live in .env.local (gitignored): VITE_CESIUM_ION_TOKEN=eyJ...  or  VITE_GOOGLE_MAPS_API_KEY=AIza...
+const envToken = (import.meta.env.VITE_CESIUM_ION_TOKEN || import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '').trim();
+$('apiKey').value = envToken || localStorage.getItem('rc_api_key') || '';
 presetSel.value = localStorage.getItem('rc_preset') || PRESETS[0].id;
 $('quality').value = localStorage.getItem('rc_quality') || '10';
-let tab = localStorage.getItem('rc_tab') || 'osm';
+let tab = localStorage.getItem('rc_tab') || (envToken ? 'real' : 'osm');
 function setTab(t) {
   tab = t;
   document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === t));
@@ -168,9 +170,9 @@ function startReal(loc, key, errorTarget) {
   currentLocation = loc;
   buildScene(true);
   world = new RealWorld({ scene, camera, renderer, collision, apiKey: key, location: loc, errorTarget });
-  camera.position.set(0, 1200, 400);
+  camera.position.set(0, 380, 260);
   camera.lookAt(0, 0, 0);
-  loadInfo = { phase: 1, t: 0, stable: 0, groundY: 0 };
+  loadInfo = { phase: 1, t: 0, stable: 0, groundY: -1e9 };
   $('menu').classList.add('hidden');
   $('loading').classList.remove('hidden');
   $('loadText').textContent = `Đang tải bản đồ 3D: ${loc.name}`;
@@ -180,13 +182,15 @@ function startReal(loc, key, errorTarget) {
 
 // Lowest surface under (x,z): looks through tree canopies / awnings / overpasses
 // that a single downward ray from high up would hit first.
+// Only looks a short way down: coarse low-detail tiles can sit hundreds of metres under the
+// real surface, so "the lowest hit" would be wrong.
 function findStreetLevel(x, z, fromY) {
-  let g = collision.groundAt(x, fromY, z, 20000);
+  const g = collision.groundAt(x, fromY, z, 20000);
   if (!g) return null;
   let best = g;
-  for (let k = 0; k < 6; k++) {
-    const below = collision.groundAt(x, best.y - 0.25, z, 60);
-    if (!below || best.y - below.y < 1.5) break;
+  for (let k = 0; k < 4; k++) {
+    const below = collision.groundAt(x, best.y - 0.25, z, 12);
+    if (!below || best.y - below.y < 1.5 || g.y - below.y > 12) break;
     best = below;
   }
   return best;
@@ -199,20 +203,39 @@ function updateLoading(dt) {
   const prog = world.loadProgress;
   if (world.fatalError) return failReal(world.fatalError);
   if (L.phase === 1) {
-    $('loadBar').style.width = `${Math.min(30, L.t * 3)}%`;
+    // Stay high above the ellipsoid (real ground is never far below it) while coarse tiles,
+    // whose flat triangles can sit hundreds of metres under the surface, refine.
+    $('loadBar').style.width = `${Math.min(30, L.t * 2)}%`;
+    if (L.t < dt * 2) { camera.position.set(0, 380, 260); camera.lookAt(0, 0, 0); }
     const g = collision.groundAt(0, 9000, 0, 20000);
     if (g) {
+      L.stable = Math.abs(g.y - L.groundY) < 0.5 ? L.stable + dt : 0;
       L.groundY = g.y;
+    }
+    const plausible = g && g.y > -150 && g.y < 6000;
+    if ((plausible && L.stable > 1 && prog > 0.99) || (L.t > 40 && g)) {
+      if (g.y > 300) { camera.position.set(0, g.y + 380, 260); camera.lookAt(0, g.y, 0); L.stable = 0; return; }
       L.phase = 2;
       L.t = 0;
+      L.stable = 0;
       camera.position.set(0, g.y + 45, 70);
       camera.lookAt(0, g.y, 0);
-    } else if (L.t > 45) {
+    } else if (L.t > 60) {
       return failReal('timeout');
     }
   } else if (L.phase === 2) {
     $('loadBar').style.width = `${30 + prog * 40}%`;
-    if ((prog > 0.995 && L.t > 1.5) || L.t > 20) {
+    // finer tiles keep replacing coarse ones: follow the surface as it refines
+    const g2 = collision.groundAt(0, L.groundY + 3000, 0, 20000);
+    if (g2 && g2.y > L.groundY - 30) {
+      L.stable = Math.abs(g2.y - L.groundY) < 0.5 ? L.stable + dt : 0;
+      if (Math.abs(g2.y - L.groundY) > 0.5) {
+        L.groundY = g2.y;
+        camera.position.set(0, g2.y + 45, 70);
+        camera.lookAt(0, g2.y, 0);
+      }
+    }
+    if ((prog > 0.995 && L.t > 1.5 && L.stable > 1) || L.t > 25) {
       const g = findStreetLevel(0, 0, L.groundY + 60) || { y: L.groundY };
       L.groundY = g.y;
       L.phase = 3;
@@ -227,7 +250,7 @@ function updateLoading(dt) {
   } else if (L.phase === 3) {
     $('loadBar').style.width = `${70 + prog * 30}%`;
     if ((prog > 0.995 && L.t > 1.2) || L.t > 15) {
-      const g = findStreetLevel(0, 0, L.groundY + 25) || { y: L.groundY };
+      const g = findStreetLevel(0, 0, L.groundY + 40) || { y: L.groundY };
       spawnReal(g.y);
     }
   }
@@ -252,7 +275,57 @@ function failReal(err) {
   showError(msg);
 }
 
-function spawnReal(groundY) {
+// Google has true 3D only in some cities; elsewhere (e.g. Hanoi) the tiles are satellite
+// imagery draped on flat terrain. Measure the relief around the spawn to tell which.
+function terrainRelief(groundY) {
+  let lo = Infinity, hi = -Infinity;
+  for (let x = -150; x <= 150; x += 30) for (let z = -150; z <= 150; z += 30) {
+    const g = collision.groundAt(x, groundY + 600, z, 1500);
+    if (g && g.y > groundY - 60) { lo = Math.min(lo, g.y); hi = Math.max(hi, g.y); }
+  }
+  return hi - lo;
+}
+
+async function spawnReal(groundY) {
+  const relief = terrainRelief(groundY);
+  if (relief < 15) {
+    // Flat imagery only: keep the photographed ground, add OSM buildings/landmarks/traffic on it.
+    state = 'loading-osm';
+    $('loadText').textContent = 'Khu này Google chỉ có ảnh vệ tinh — đang dựng toà nhà từ OpenStreetMap…';
+    let data = null;
+    try { data = await loadOSM(currentLocation, 750, (m) => { $('loadSub').textContent = m; }); } catch (e) { data = null; }
+    if (data && world) {
+      city = new OSMCity({ scene, collision, data, location: currentLocation, hybrid: true, baseY: groundY });
+      const sp = city.findSpawn(0, 0, -(currentLocation.heading || 0) * DEG);
+      const g = findStreetLevel(sp.x, sp.z, groundY + 40) || { y: groundY };
+      active = new Vehicle(scene, collision, { type: 'scooter', color: 0xd32f2f, position: new THREE.Vector3(sp.x, g.y, sp.z), yaw: sp.yaw });
+      vehicles.push(active);
+      const curb = currentLocation.driveLeft ? -3.2 : 3.2; // parked ahead at the kerb, not behind the camera
+      const back = new THREE.Vector3(sp.x + Math.sin(sp.yaw) * 9 - Math.cos(sp.yaw) * curb, g.y + 1, sp.z + Math.cos(sp.yaw) * 9 + Math.sin(sp.yaw) * curb);
+      vehicles.push(new Vehicle(scene, collision, { type: 'sedan', color: PAINTS[2], position: back, yaw: sp.yaw }));
+      vehicles.push(...spawnOSMTraffic(scene, collision, city, active.pos, 14, 30));
+      city.spawnPedestrians(55, active.pos);
+      player = new Character(scene, collision, active.pos.clone());
+      player.setVisible(false);
+      chase.yaw = sp.yaw;
+      chase.target.set(sp.x, g.y + 1.7, sp.z);
+      // the city now has real buildings: let the sun cast their shadows
+      renderer.shadowMap.enabled = true;
+      sun.castShadow = true;
+      sun.shadow.mapSize.set(2048, 2048);
+      Object.assign(sun.shadow.camera, { left: -90, bottom: -90, right: 90, top: 90, near: 1, far: 700 });
+      sun.shadow.bias = -0.0004;
+      sun.shadow.normalBias = 0.04;
+      scene.fog = new THREE.Fog(0xc9ccc4, 300, 3000);
+      beginPlay();
+      toast('Ảnh vệ tinh Google + toà nhà OpenStreetMap', 4);
+      return;
+    }
+  }
+  spawnRealPlain(groundY);
+}
+
+function spawnRealPlain(groundY) {
   const h = currentLocation.heading * DEG;
   const yaw = -h; // compass heading -> yaw (car faces (sin yaw, cos yaw); north = +Z, east = -X)
   const fwd = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
@@ -314,7 +387,8 @@ async function startOSM(loc) {
   active = new Vehicle(scene, collision, { type: 'scooter', color: 0xd32f2f, position: new THREE.Vector3(sp.x, 0.05, sp.z), yaw: sp.yaw });
   vehicles.push(active);
   // a parked car right behind
-  const back = new THREE.Vector3(sp.x - Math.sin(sp.yaw) * 7, 0.05, sp.z - Math.cos(sp.yaw) * 7);
+  const curb = currentLocation.driveLeft ? -3.2 : 3.2;
+  const back = new THREE.Vector3(sp.x + Math.sin(sp.yaw) * 9 - Math.cos(sp.yaw) * curb, 0.05, sp.z + Math.cos(sp.yaw) * 9 + Math.sin(sp.yaw) * curb);
   vehicles.push(new Vehicle(scene, collision, { type: 'sedan', color: PAINTS[2], position: back, yaw: sp.yaw }));
   const traffic = spawnOSMTraffic(scene, collision, city, active.pos, 14, 30);
   vehicles.push(...traffic);
@@ -353,7 +427,7 @@ function startOffline() {
 function beginPlay() {
   $('loading').classList.add('hidden');
   $('hud').classList.remove('hidden');
-  $('minimap').classList.toggle('hidden', mode === 'real');
+  $('minimap').classList.toggle('hidden', mode === 'real' && !city);
   $('place').textContent = currentLocation.name;
   input.enabled = true;
   state = 'playing';
@@ -575,11 +649,12 @@ function update(dt) {
   resolveCarCollisions(vehicles);
   if (city) city.updatePedestrians(dt, vehicles, active ? null : player);
   if (city && city.update) city.update(dt);
-  if (mode === 'osm') {
+  if (city && city.driveWays) {
     const fpos = active ? active.pos : player.pos;
     recycleOSMTraffic(city, vehicles, fpos, camera);
-    // fell into the lake
-    const inWater = (o) => o.pos.y < -0.9 && city.isWater(o.pos.x, o.pos.z);
+    // fell into the lake (hybrid: the photographed lake is a flat surface, so "in water" = over it, at ground level)
+    const waterLine = city.hybrid ? city.baseY + 0.3 : -0.9;
+    const inWater = (o) => o.pos.y < waterLine && city.isWater(o.pos.x, o.pos.z);
     if (active && inWater(active)) { toast('Xe rơi xuống hồ! Đưa về bờ…'); active.respawnSafe(); chase.addShake(0.6); }
     if (!active && inWater(player)) { toast('Rơi xuống hồ! Đưa về bờ…'); player.pos.copy(player.lastSafe); player.pos.y += 0.5; player.vy = 0; }
   }
@@ -649,8 +724,9 @@ function update(dt) {
     if (attribT <= 0) {
       attribT = 1;
       const a = world.getAttributions().filter((x) => x.type === 'string').map((x) => x.value).join(' ');
-      $('attribution').textContent = `Google${a ? ' · ' + a : ''}`;
+      $('attribution').textContent = `Google${a ? ' · ' + a : ''}${city ? ' · © OpenStreetMap' : ''}`;
     }
+    if (city && city.minimap) drawMinimap(fp, chase.yaw);
   } else if (city && city.toLatLon) {
     const ll = city.toLatLon(fp.x, fp.z);
     $('coords').textContent = `${ll.lat.toFixed(6)}, ${ll.lon.toFixed(6)} · ${Math.round(heading)}°`;
@@ -682,4 +758,4 @@ function frame() {
 frame();
 
 // debug/testing hook
-window.__game = { renderer, get scene() { return scene; }, update: (dt) => update(dt), get state() { return state; }, get active() { return active; }, get player() { return player; }, get vehicles() { return vehicles; }, get camera() { return camera; }, get world() { return world; }, get collision() { return collision; }, startOffline };
+window.__game = { renderer, get scene() { return scene; }, update: (dt) => update(dt), get state() { return state; }, get active() { return active; }, get player() { return player; }, get vehicles() { return vehicles; }, get camera() { return camera; }, get world() { return world; }, get city() { return city; }, pause: () => pause(), get collision() { return collision; }, startOffline };

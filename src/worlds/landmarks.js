@@ -148,7 +148,9 @@ export function buildLandmarks(city) {
       crown.position.y = 3.62 + 2.82 + 2.2 + 0.7;
       const orb = new THREE.Mesh(new THREE.SphereGeometry(0.28, 12, 8), oldPlaster);
       orb.position.y = crown.position.y + 0.85;
-      t.add(s1, s2, s3, crown, orb);
+      const plinth = new THREE.Mesh(new THREE.BoxGeometry(L + 0.6, 3.4, W + 0.6), oldPlaster);
+      plinth.position.y = -1.7;
+      t.add(s1, s2, s3, crown, orb, plinth);
       t.position.set(o.x, 0.18, o.z);
       t.rotation.y = o.rot;
       t.traverse((m) => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
@@ -172,7 +174,9 @@ export function buildLandmarks(city) {
       }
       const roof = hipRoof(o.L, o.W + 1.2, 2.6, 0.9, roofMat);
       roof.position.y = wallH;
-      t.add(body, roof);
+      const plinth = new THREE.Mesh(new THREE.BoxGeometry(o.L + 1.6, 3, o.W + 2.4), new THREE.MeshStandardMaterial({ color: 0x8e8a80, roughness: 0.95 }));
+      plinth.position.y = -1.45;
+      t.add(body, roof, plinth);
       if (o.L > 9) {
         const roof2 = hipRoof(o.L * 0.55, o.W * 0.55, 1.6, 0.5, roofMat);
         roof2.position.y = wallH + 2.0;

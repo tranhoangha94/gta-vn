@@ -47,7 +47,7 @@ Mở http://localhost:5173
 ## Giới hạn
 
 - Bản đồ Google là một lớp vỏ ảnh chụp: xe/cây có sẵn trong ảnh là vật cản cứng, không di chuyển được.
-- Chế độ ảnh 3D không có xe AI/người đi bộ; chế độ Bản đồ thật và Giả lập thì có.
+- Chế độ ảnh 3D: nơi Google chỉ có ảnh vệ tinh phẳng (như Hồ Gươm) game tự chuyển sang **chế độ kết hợp**: mặt đất, đường, mặt hồ là ảnh vệ tinh thật; toà nhà, Tháp Rùa, cầu Thê Húc, cây, xe AI, người đi bộ dựng từ OpenStreetMap. Nơi có 3D thật (Mỹ, Nhật, Âu) thì không có xe AI/người đi bộ.
 - Toà nhà OSM không có độ cao thì được ước lượng (3–5 tầng); mặt tiền dùng texture vẽ bằng code, không phải ảnh chụp.
 - Độ phủ 3D của Google ở Việt Nam ít hơn Mỹ/Nhật/Châu Âu; nơi không có 3D sẽ chỉ thấy địa hình + ảnh vệ tinh.
 

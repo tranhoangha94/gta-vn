@@ -1,7 +1,7 @@
 // heading: compass degrees the player faces at spawn (0 = north, 90 = east).
 // Spawn points are placed on the carriageway of wide streets with good Google 3D coverage.
 export const PRESETS = [
-  { id: 'hn-hoguom', name: 'Hà Nội — Hồ Gươm (Hồ Hoàn Kiếm)', lat: 21.030200, lon: 105.853150, heading: 200, dataFile: 'data/hoankiem.json' },
+  { id: 'hn-hoguom', name: 'Hà Nội — Hồ Gươm (Hồ Hoàn Kiếm)', lat: 21.030170, lon: 105.853880, heading: 180, dataFile: 'data/hoankiem.json' },
   { id: 'la-hollywood', name: 'Los Angeles — Hollywood Blvd', lat: 34.101580, lon: -118.331650, heading: 90 },
   { id: 'la-downtown', name: 'Los Angeles — Downtown (Figueroa St)', lat: 34.050880, lon: -118.260020, heading: 30 },
   { id: 'nyc-times', name: 'New York — 7th Ave / Times Square', lat: 40.757040, lon: -73.986400, heading: 29 },

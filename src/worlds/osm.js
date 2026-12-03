@@ -287,7 +287,11 @@ function pointInPoly(x, z, poly) {
 
 // =====================================================================
 export class OSMCity {
-  constructor({ scene, collision, data, location }) {
+  // hybrid: the ground, roads and lake come from Google's photographed tiles (loaded elsewhere);
+  // only buildings, landmarks, trees, lamps and life are added, standing on `baseY`.
+  constructor({ scene, collision, data, location, hybrid = false, baseY = 0 }) {
+    this.hybrid = hybrid;
+    this.baseY = baseY;
     this.scene = scene;
     this.collision = collision;
     this.location = location;
@@ -351,14 +355,16 @@ export class OSMCity {
       new THREE.Vector2(maxX + pad, -(maxZ + pad)), new THREE.Vector2(minX - pad, -(maxZ + pad)),
     ]);
     for (const w of water) gs.holes.push(new THREE.Path(w.outer.map((p) => new THREE.Vector2(p.x, -p.z))));
-    const groundGeo = new THREE.ShapeGeometry(gs);
-    groundGeo.rotateX(-Math.PI / 2);
-    scaleUV(groundGeo, 1 / 8);
     const paving = pavingTexture();
-    const ground = new THREE.Mesh(groundGeo, new THREE.MeshStandardMaterial({ map: paving, roughness: 0.95, color: 0xd8d2ca }));
-    ground.receiveShadow = true;
-    group.add(ground);
-    collision.add(ground);
+    if (!hybrid) {
+      const groundGeo = new THREE.ShapeGeometry(gs);
+      groundGeo.rotateX(-Math.PI / 2);
+      scaleUV(groundGeo, 1 / 8);
+      const ground = new THREE.Mesh(groundGeo, new THREE.MeshStandardMaterial({ map: paving, roughness: 0.95, color: 0xd8d2ca }));
+      ground.receiveShadow = true;
+      group.add(ground);
+      collision.add(ground);
+    }
 
     // islands
     const islandGeos = [];
@@ -387,7 +393,7 @@ export class OSMCity {
       // stone embankment (kè hồ): vertical wall along the shore
       wallGeos.push(wallAlong(w.outer, -2.6, 0.02));
     }
-    if (waterGeos.length) {
+    if (waterGeos.length && !hybrid) {
       this.waterNormal = waterNormalTexture();
       this.waterNormal.repeat.set(1, 1);
       const waterMat = new THREE.MeshPhysicalMaterial({
@@ -408,7 +414,7 @@ export class OSMCity {
       group.add(walls);
       collision.add(walls);
     }
-    if (islandGeos.length) {
+    if (islandGeos.length && !hybrid) {
       const isl = new THREE.Mesh(mergeGeometries(islandGeos.map((g) => g.toNonIndexed ? (g.index ? g.toNonIndexed() : g) : g)), new THREE.MeshStandardMaterial({ color: 0x6f7a5a, roughness: 1 }));
       isl.receiveShadow = true;
       group.add(isl);
@@ -432,7 +438,7 @@ export class OSMCity {
       grassGeos.push(gg);
       this.greenPolys.push(pts);
     }
-    if (grassGeos.length) {
+    if (grassGeos.length && !hybrid) {
       const grassTex = canvasTex(256, 256, (g, w, h) => {
         g.fillStyle = '#4f6e33'; g.fillRect(0, 0, w, h);
         for (let i = 0; i < 9000; i++) { const v = rnd(); g.fillStyle = `rgba(${50 + v * 60},${90 + v * 60},${30 + v * 25},0.55)`; g.fillRect(rnd() * w, rnd() * h, 1, 2 + rnd() * 3); }
@@ -481,7 +487,7 @@ export class OSMCity {
       foot: new THREE.MeshStandardMaterial({ map: paving, roughness: 0.95, color: 0xe6ded5, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }),
     };
     for (const k of ['foot', 'minor', 'major']) {
-      if (!roadGeos[k].length) continue;
+      if (!roadGeos[k].length || hybrid) continue;
       const m = new THREE.Mesh(mergeGeometries(roadGeos[k]), roadMats[k]);
       m.receiveShadow = true;
       m.userData.noCollide = true;
@@ -526,7 +532,8 @@ export class OSMCity {
         if (t.building === 'church') wallColor.set('#8a8580');
         const style = t.building === 'church' ? 0 : ['hotel', 'office', 'commercial', 'apartments'].includes(t.building) && height > 18 ? 2 : (h0 * 7) % 1 < 0.5 ? 1 : 0;
         const groundH = Math.min(FLOOR + 0.4, height);
-        const parts = [[0, groundH, true]];
+        // in hybrid mode walls reach below the (slightly uneven) photographed ground
+        const parts = [[hybrid ? -4 : 0, groundH, true]];
         if (height > groundH + 0.5) parts.push([groundH, height, false]);
         for (const [y0, y1, isShop] of parts) {
           const eg = new THREE.ExtrudeGeometry(shape, { depth: y1 - y0, bevelEnabled: false });
@@ -538,7 +545,7 @@ export class OSMCity {
           // world-metre UVs: u from wall length, v from height
           const uv = sideG.attributes.uv, pos = sideG.attributes.position;
           for (let i = 0; i < uv.count; i++) {
-            uv.setXY(i, uv.getX(i) / BAY, (pos.getY(i) - y0) / FLOOR + (isShop ? 0 : 0.12));
+            uv.setXY(i, uv.getX(i) / BAY, (pos.getY(i) - (isShop ? 0 : y0)) / FLOOR + (isShop ? 0 : 0.12));
           }
           paint(sideG, wallColor);
           if (isShop) shopGeos[Math.floor((h0 * 13) % 1 * 3)].push(sideG);
@@ -653,6 +660,8 @@ export class OSMCity {
     group.add(buildLamps(lampPts.filter((p) => !this.isWater(p.x, p.z))));
 
     buildBVH(group);
+    group.position.y = baseY;
+    group.updateMatrixWorld(true);
 
     // drivable graph for traffic
     this.nodeIndex = new Map();
@@ -748,7 +757,7 @@ export class OSMCity {
       const isRoad = DRIVE.has(w.hw);
       ped.side = isRoad ? (w.width / 2 + 1.3) * (rnd() < 0.5 ? 1 : -1) : (rnd() - 0.5) * Math.max(0, w.width - 1.2);
       const prev = w.pts[Math.min(w.pts.length - 1, Math.max(0, ped.i - ped.dir))];
-      ped.pos.set(prev.x, 0, prev.z);
+      ped.pos.set(prev.x, this.baseY, prev.z);
       ped.offPos = ped.pos.clone();
       ped.down = 0;
       ped.human.root.rotation.x = 0;
@@ -789,8 +798,8 @@ export class OSMCity {
       // offset sideways (sidewalk / spread across path)
       const nx = -dz / d, nz = dx / d;
       const ox = ped.pos.x + nx * ped.side * ped.dir, oz = ped.pos.z + nz * ped.side * ped.dir;
-      const gy = this.collision.groundAt(ox, 3, oz, 8);
-      const y = gy && gy.y > -0.5 ? gy.y : 0;
+      const gy = this.collision.groundAt(ox, this.baseY + 6, oz, 14);
+      const y = gy && gy.y > this.baseY - 4 && !(this.hybrid && gy.y > this.baseY + 3) ? gy.y : this.baseY;
       ped.offPos.set(ox, y, oz);
       const ty = Math.atan2(dx, dz);
       let dy = ty - ped.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
@@ -860,7 +869,7 @@ function buildTrees(trees, willows) {
   const g = new THREE.Group();
   const mtx = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), col = new THREE.Color();
   // big tropical shade trees (xà cừ / lộc vừng look): tall trunk, wide layered crown
-  const trunkGeo = new THREE.CylinderGeometry(0.22, 0.38, 6, 7).translate(0, 3, 0);
+  const trunkGeo = new THREE.CylinderGeometry(0.22, 0.38, 8, 7).translate(0, 2, 0); // 2 m buried: no floating on uneven ground
   const crownGeo = new THREE.IcosahedronGeometry(2.4, 1);
   const trunks = new THREE.InstancedMesh(trunkGeo, new THREE.MeshStandardMaterial({ color: 0x5a4a3c, roughness: 1 }), trees.length);
   const crowns = new THREE.InstancedMesh(crownGeo, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, flatShading: true }), trees.length * 4);
@@ -876,7 +885,7 @@ function buildTrees(trees, willows) {
     }
   });
   // weeping willows (liễu) leaning over the water
-  const wTrunk = new THREE.CylinderGeometry(0.15, 0.3, 4, 6).translate(0, 2, 0).rotateX(0.25);
+  const wTrunk = new THREE.CylinderGeometry(0.15, 0.3, 6, 6).translate(0, 1, 0).rotateX(0.25);
   const wCrown = new THREE.ConeGeometry(2.4, 5.5, 9, 1, true).translate(0, 2.2, 0.9);
   const wt = new THREE.InstancedMesh(wTrunk, trunks.material, willows.length);
   const wc = new THREE.InstancedMesh(wCrown, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, side: THREE.DoubleSide }), willows.length);
@@ -893,7 +902,7 @@ function buildTrees(trees, willows) {
 }
 
 function buildLamps(pts) {
-  const pole = new THREE.CylinderGeometry(0.06, 0.1, 6.5, 6).translate(0, 3.25, 0);
+  const pole = new THREE.CylinderGeometry(0.06, 0.1, 8.5, 6).translate(0, 2.25, 0);
   const arm = new THREE.BoxGeometry(0.07, 0.07, 1.4).translate(0, 6.4, -0.7);
   const head = new THREE.BoxGeometry(0.3, 0.12, 0.55).translate(0, 6.35, -1.35);
   const geo = mergeGeometries([pole, arm, head]);

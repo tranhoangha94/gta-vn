@@ -140,11 +140,11 @@ function placeVehicle(drv, spot) {
   const from = spot.dir === 1 ? spot.a : spot.b, to = spot.dir === 1 ? spot.b : spot.a;
   const yaw = Math.atan2(to.x - from.x, to.z - from.z);
   const off = drv.laneOffset() * (drv.city.location.driveLeft ? -1 : 1);
-  v.pos.set(spot.m.x - Math.cos(yaw) * off, 0.05, spot.m.z + Math.sin(yaw) * off);
+  v.pos.set(spot.m.x - Math.cos(yaw) * off, drv.city.baseY + (drv.city.hybrid ? 3 : 0.05), spot.m.z + Math.sin(yaw) * off);
   v.yaw = yaw;
   v.vel.set(Math.sin(yaw), 0, Math.cos(yaw)).multiplyScalar(drv.cruise * 0.6);
   v.vy = 0;
-  v.onGround = true;
+  v.onGround = !drv.city.hybrid;
   v.lastSafe.copy(v.pos);
   drv.respawnNeeded = false;
 }
@@ -172,7 +172,7 @@ export function recycleOSMTraffic(city, vehicles, focus, camera) {
   for (const v of vehicles) {
     if (!v.ai || !(v.ai instanceof OSMDriver)) continue;
     const d = Math.hypot(v.pos.x - focus.x, v.pos.z - focus.z);
-    const lost = v.pos.y < -1.5 || v.ai.respawnNeeded;
+    const lost = v.pos.y < city.baseY - 3 || v.ai.respawnNeeded;
     if (d > 300 || lost) {
       const spot = randomRoadPoint(city, focus, 90, 250);
       if (!spot) continue;
