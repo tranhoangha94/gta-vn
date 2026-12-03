@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>REAL CITY — Open World</title>
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <canvas id="game"></canvas>
+
+  <!-- START SCREEN -->
+  <div id="menu" class="screen">
+    <div class="menu-card">
+      <h1 class="logo">REAL<span>CITY</span></h1>
+      <p class="tagline">Thế giới mở trên bản đồ thật của Trái Đất</p>
+
+      <div class="tabs">
+        <button class="tab active" data-tab="osm">🗺️ Bản đồ thật<br /><small>miễn phí, không cần key</small></button>
+        <button class="tab" data-tab="real">📷 Ảnh 3D thật<br /><small>cần token miễn phí</small></button>
+        <button class="tab" data-tab="offline">🏙️ Giả lập<br /><small>offline</small></button>
+      </div>
+
+      <div class="tab-body" id="tab-osm">
+        <p class="hint">Đường phố, toà nhà, hồ, cây xanh dựng từ dữ liệu OpenStreetMap thật của nơi bạn chọn, có xe máy, ô tô và người đi bộ. Khu Hồ Gươm đã có sẵn dữ liệu, mở được ngay cả khi không có mạng.</p>
+      </div>
+
+      <div class="tab-body hidden" id="tab-real">
+        <label>Cesium ion token (miễn phí) hoặc Google API key <a href="#" id="keyHelpBtn">(lấy token thế nào?)</a></label>
+        <input id="apiKey" type="password" placeholder="eyJhbGciOi...  hoặc  AIza..." autocomplete="off" spellcheck="false" />
+        <div id="keyHelp" class="help hidden">
+          <b>Cách miễn phí, không cần thẻ:</b> đăng ký tài khoản Community tại <b>ion.cesium.com</b> → <b>Access Tokens</b> → copy <i>Default Token</i> (bắt đầu bằng <code>eyJ</code>) → dán vào đây. Cesium ion cung cấp lại bản đồ ảnh 3D Google Photorealistic cho tài khoản miễn phí (dùng cá nhân, có giới hạn lượt tải mỗi tháng).<br />
+          <b>Hoặc</b> Google Maps API key có bật Map Tiles API (Google yêu cầu bật thanh toán).<br />
+          Token chỉ lưu trong trình duyệt này.
+        </div>
+        <label>Chất lượng đồ hoạ</label>
+        <select id="quality">
+          <option value="16">Thấp (máy yếu)</option>
+          <option value="10" selected>Trung bình</option>
+          <option value="6">Cao</option>
+          <option value="4">Siêu cao (GPU mạnh)</option>
+        </select>
+      </div>
+
+      <div id="locBlock">
+        <label>Địa điểm</label>
+        <select id="preset"></select>
+        <label>…hoặc dán link Google Maps / Street View</label>
+        <input id="mapsUrl" type="text" placeholder="https://www.google.com/maps/@21.0287,105.8523,3a,75y,90h,..." spellcheck="false" />
+        <div class="hint">Mở Google Maps / Street View ở chỗ muốn chơi, copy link trên thanh địa chỉ, dán vào đây — game đặt bạn đúng vị trí và hướng nhìn đó.</div>
+      </div>
+
+      <div class="tab-body hidden" id="tab-offline">
+        <p class="hint">Không cần internet. Thành phố được tạo tự động, có xe cộ chạy và người đi bộ.</p>
+      </div>
+      <div id="realError" class="error hidden"></div>
+
+      <button id="playBtn" class="play">CHƠI</button>
+
+      <div class="controls">
+        <div><kbd>W A S D</kbd> lái / đi bộ</div>
+        <div><kbd>Chuột</kbd> xoay camera</div>
+        <div><kbd>F</kbd> lên / xuống xe</div>
+        <div><kbd>Space</kbd> phanh tay · nhảy</div>
+        <div><kbd>Shift</kbd> nitro · chạy</div>
+        <div><kbd>H</kbd> còi · <kbd>L</kbd> đèn</div>
+        <div><kbd>R</kbd> lật xe / thoát kẹt</div>
+        <div><kbd>C</kbd> đổi góc camera</div>
+        <div><kbd>P</kbd> ẩn HUD (chụp ảnh)</div>
+        <div><kbd>Esc</kbd> tạm dừng</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- LOADING -->
+  <div id="loading" class="screen hidden">
+    <div class="loading-card">
+      <div class="logo small">REAL<span>CITY</span></div>
+      <div id="loadText">Đang tải bản đồ 3D…</div>
+      <div class="bar"><div id="loadBar"></div></div>
+      <div id="loadSub" class="hint"></div>
+    </div>
+  </div>
+
+  <!-- PAUSE -->
+  <div id="pause" class="screen hidden">
+    <div class="menu-card narrow">
+      <h2>TẠM DỪNG</h2>
+      <button id="resumeBtn" class="play">TIẾP TỤC</button>
+      <button id="muteBtn" class="ghost">Tắt âm thanh</button>
+      <button id="menuBtn" class="ghost">Đổi địa điểm / về menu</button>
+    </div>
+  </div>
+
+  <!-- HUD -->
+  <div id="hud" class="hidden">
+    <div id="clickToPlay" class="hidden">Bấm vào màn hình để điều khiển camera</div>
+    <div id="topLeft">
+      <div id="place"></div>
+      <div id="coords"></div>
+    </div>
+    <div id="compass"><div id="compassStrip"></div><div class="needle"></div></div>
+    <div id="speedo" class="hidden">
+      <div id="speed">0</div>
+      <div class="unit">km/h</div>
+      <div id="gear">N</div>
+      <div id="nitroBar"><div id="nitroFill"></div></div>
+    </div>
+    <canvas id="minimap" width="180" height="180" class="hidden"></canvas>
+    <div id="prompt" class="hidden"></div>
+    <div id="drift" class="hidden"></div>
+    <div id="toast" class="hidden"></div>
+    <div id="attribution"></div>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
