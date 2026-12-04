@@ -233,7 +233,8 @@ function asphaltTexture(lines) {
 }
 
 // Hanoi wall colours (ochre "vàng Hà Nội" dominates)
-const WALL_COLORS = ['#e8c15a', '#e8c15a', '#efd48a', '#f2e6c9', '#f1ddb5', '#e6a96b', '#d9dfe3', '#b9d3c7', '#efc4bb', '#cdb894', '#a9bfd1', '#f6f1e6'];
+// warm old-quarter shophouse paints: Hanoi yellow, cream, pink, ochre, white, pale green
+const WALL_COLORS = ['#ecc152', '#f0cf73', '#f3e3c0', '#f7efdc', '#f2c4b4', '#e9a99b', '#e8a865', '#d98f55', '#cfe3c3', '#b5d8bd', '#f8f5ee', '#ecd39a', '#f1b98c', '#d7e5e6'];
 const _c = new THREE.Color();
 
 // slice a non-indexed geometry's vertex range into a new geometry
@@ -705,12 +706,31 @@ export class OSMCity {
       const area = Math.abs(polyArea(r));
       let bx0 = Infinity, bx1 = -Infinity, bz0 = Infinity, bz1 = -Infinity;
       for (const p of r) { bx0 = Math.min(bx0, p.x); bx1 = Math.max(bx1, p.x); bz0 = Math.min(bz0, p.z); bz1 = Math.max(bz1, p.z); }
-      const n = Math.min(40, Math.max(2, Math.floor(area / 90)));
+      // the temple islet (Ngọc Sơn) has a few huge spreading banyans rather than a thicket
+      const templeIsle = this.special.some((sp) => sp.kind === 'temple' && sp.pts.some((p) => pointInPoly(p.x, p.z, r)));
+      const n = templeIsle ? Math.min(10, Math.max(4, Math.floor(area / 200))) : Math.min(40, Math.max(2, Math.floor(area / 90)));
+      const landing = this.bridges.flatMap((b) => b.pts).filter((p) => pointInPoly(p.x, p.z, r));
+      // the temple halls (built in landmarks.js along the bridge axis) stay clear of trunks; the
+      // banyans grow in the courtyard corners and behind, their crowns spreading over the roofs
+      const tsp = templeIsle && this.special.find((sp) => sp.kind === 'temple' && sp.pts.some((p) => pointInPoly(p.x, p.z, r)));
+      let onHalls = () => false;
+      if (tsp && landing.length) {
+        const tc = tsp.pts.reduce((a, p) => ({ x: a.x + p.x / tsp.pts.length, z: a.z + p.z / tsp.pts.length }), { x: 0, z: 0 });
+        const e = landing.reduce((a, p) => (Math.hypot(p.x - tc.x, p.z - tc.z) < Math.hypot(a.x - tc.x, a.z - tc.z) ? p : a));
+        const b = this.bridges.find((bb) => bb.pts.includes(e));
+        const q = b.pts[b.pts.indexOf(e) === 0 ? 1 : b.pts.length - 2];
+        const dl = Math.hypot(e.x - q.x, e.z - q.z) || 1, dx = (e.x - q.x) / dl, dz = (e.z - q.z) / dl;
+        onHalls = (x, z) => {
+          const v = (x - tc.x) * dx + (z - tc.z) * dz, u = (x - tc.x) * dz - (z - tc.z) * dx;
+          return Math.abs(u) < 10 && v > -12 && v < 11;
+        };
+      }
       for (let k = 0, tries = 0; k < n && tries < n * 10; tries++) {
         const x = bx0 + rnd() * (bx1 - bx0), z = bz0 + rnd() * (bz1 - bz0);
         if (!pointInPoly(x, z, r) || distRing(x, z, r) < 1.5) continue;
-        if (this.special.some((sp) => sp.pts.some((p) => Math.hypot(p.x - x, p.z - z) < 6))) continue;
-        trees.push({ x, z, y: isl.height(x, z), island: true, old: area > 1500 && rnd() < 0.35 });
+        if (templeIsle ? onHalls(x, z) : this.special.some((sp) => sp.pts.some((p) => Math.hypot(p.x - x, p.z - z) < 6))) continue;
+        if (landing.some((p) => Math.hypot(p.x - x, p.z - z) < 15)) continue;   // keep the gate pavilion clear
+        trees.push({ x, z, y: isl.height(x, z), island: true, old: templeIsle || (area > 1500 && rnd() < 0.35) });
         k++;
       }
     }
@@ -722,7 +742,9 @@ export class OSMCity {
       }
       return true;
     };
-    this.treePts = trees.filter((p) => p.island || (roadClear(p.x, p.z) && !this.isWater(p.x, p.z)));
+    // park and tree-row trees never land on the temple islet: it gets its own banyans above
+    const templeIsles = this.islets.filter((isl) => this.special.some((sp) => sp.kind === 'temple' && sp.pts.some((p) => pointInPoly(p.x, p.z, isl.ring))));
+    this.treePts = trees.filter((p) => p.island || (roadClear(p.x, p.z) && !this.isWater(p.x, p.z) && !templeIsles.some((isl) => pointInPoly(p.x, p.z, isl.ring))));
     this.willows = this.willows.filter((p) => roadClear(p.x, p.z));
     const treeGroup = buildRealTrees(this.treePts, this.willows);
     group.add(treeGroup);

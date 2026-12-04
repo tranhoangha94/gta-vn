@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
+import { buildCloudSky } from './worlds/cloudSky.js';
 import { CollisionWorld } from './physics.js';
 import { Input } from './input.js';
 import { ACTIONS, FIXED, bindings, bind, resetBindings, keyName, keysText } from './controls.js';
@@ -299,8 +300,11 @@ async function startOSM(loc) {
   mode = 'osm';
   currentLocation = loc;
   buildScene(false);
-  // Hanoi haze: softer, warmer sky and fog
-  scene.fog = new THREE.Fog(0xc9ccc4, 160, 900);
+  // bright blue sky with painted cumulus; a light blue haze tints the far shore
+  scene.remove(sky);
+  sky = buildCloudSky(sun.userData.dir);
+  scene.add(sky);
+  scene.fog = new THREE.Fog(0xb4cfe6, 220, 1250);
   $('menu').classList.add('hidden');
   $('loading').classList.remove('hidden');
   $('loadText').textContent = `Đang dựng bản đồ: ${loc.name}`;
@@ -811,6 +815,7 @@ function update(dt) {
   sun.position.copy(fp).addScaledVector(sun.userData.dir, 300);
   sun.target.position.copy(fp);
   sky.position.copy(camera.position);
+  if (sky.material.uniforms.time) sky.material.uniforms.time.value += dt;
 
   if (world) world.update();
 
