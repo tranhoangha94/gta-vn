@@ -15,38 +15,9 @@
       <h1 class="logo">REAL<span>CITY</span></h1>
       <p class="tagline">Thế giới mở trên bản đồ thật của Trái Đất</p>
 
-      <div class="tabs">
-        <button class="tab active" data-tab="osm">🗺️ Thành phố thật<br /><small>đường phố theo bản đồ</small></button>
-        <button class="tab" data-tab="real">📷 Ảnh 3D Google<br /><small>thành phố lớn thế giới</small></button>
-        <button class="tab" data-tab="offline">🏙️ Giả lập<br /><small>offline</small></button>
-      </div>
+      <div class="place-card">📍 Hà Nội — Hồ Gươm (Hồ Hoàn Kiếm)</div>
+      <p class="hint">Đường phố quanh hồ theo bản đồ thật: Đinh Tiên Hoàng, Lê Thái Tổ, Hàng Khay, Tràng Tiền… Có Tháp Rùa, cầu Thê Húc, đền Ngọc Sơn, xe máy, ô tô và người đi bộ. Chơi được cả khi không có mạng.</p>
 
-      <div class="tab-body" id="tab-osm">
-        <p class="hint">Đường phố, toà nhà, hồ, cây xanh dựng từ dữ liệu OpenStreetMap thật của nơi bạn chọn, có xe máy, ô tô và người đi bộ. Khu Hồ Gươm đã có sẵn dữ liệu, mở được ngay cả khi không có mạng.</p>
-      </div>
-
-      <div class="tab-body hidden" id="tab-real">
-        <p class="hint" id="realHint">Ảnh chụp 3D thật của Google ở các thành phố có dữ liệu 3D (New York, Los Angeles, Tokyo, Paris…). Không cần nhập gì. Nơi Google chỉ có ảnh vệ tinh phẳng (như Hồ Gươm) game tự dựng cảnh 3D từ bản đồ.</p>
-        <label>Chất lượng đồ hoạ</label>
-        <select id="quality">
-          <option value="16">Thấp (máy yếu)</option>
-          <option value="10" selected>Trung bình</option>
-          <option value="6">Cao</option>
-          <option value="4">Siêu cao (GPU mạnh)</option>
-        </select>
-      </div>
-
-      <div id="locBlock">
-        <label>Địa điểm</label>
-        <select id="preset"></select>
-        <label>…hoặc dán link Google Maps / Street View</label>
-        <input id="mapsUrl" type="text" placeholder="https://www.google.com/maps/@21.0287,105.8523,3a,75y,90h,..." spellcheck="false" />
-        <div class="hint">Mở Google Maps / Street View ở chỗ muốn chơi, copy link trên thanh địa chỉ, dán vào đây — game đặt bạn đúng vị trí và hướng nhìn đó.</div>
-      </div>
-
-      <div class="tab-body hidden" id="tab-offline">
-        <p class="hint">Không cần internet. Thành phố được tạo tự động, có xe cộ chạy và người đi bộ.</p>
-      </div>
       <div id="realError" class="error hidden"></div>
 
       <button id="playBtn" class="play">CHƠI</button>

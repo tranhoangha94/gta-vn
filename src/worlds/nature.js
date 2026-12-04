@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Water } from 'three/addons/objects/Water.js';
+import { loadGLB } from './glbAssets.js';
 
 // Realistic vegetation and water for the hand-built Hồ Gươm scene, drawn from reference
 // photos of the lake: jade-green opaque water that mirrors the shore, big old shade trees
@@ -305,8 +306,80 @@ export function buildRealTrees(trees, willows, seed = 11) {
       m.computeBoundingSphere();
       group.add(m);
     }
+    return meshes;
   };
-  templates.forEach((tpl, i) => place(buckets[i], [tpl.bark, tpl.leaves], [barkMat, leafMat]));
+  const ordinary = [], giants = [];
+  templates.forEach((tpl, i) => {
+    const ms = place(buckets[i], [tpl.bark, tpl.leaves], [barkMat, leafMat]);
+    if (i < 3 && ms) ordinary.push(...ms);
+    if (i === 4 && ms) giants.push(...ms);
+  });
+  // a dozen of the century-old giants become the modelled banyan (cây đa) with its hanging aerial roots
+  // ("Chinese Banyan (Ficus Microcarpa)" by Valery.Li, CC BY 4.0): 44k triangles each, so only a few
+  const giantList = buckets[4];
+  loadGLB('banyan.glb').then((gltf) => {
+    if (!gltf || !giantList.length) return;
+    const parts = [];
+    gltf.scene.traverse((c) => { if (c.isMesh) parts.push(c); });
+    // the giants nearest the lake's islets, at least 25 m apart
+    const isl = trees.filter((t) => t.island);
+    const cx = isl.length ? isl.reduce((a, t) => a + t.x, 0) / isl.length : 0;
+    const cz = isl.length ? isl.reduce((a, t) => a + t.z, 0) / isl.length : 0;
+    const order = giantList.map((t, k) => k).sort((a, b) =>
+      Math.hypot(giantList[a].x - cx, giantList[a].z - cz) - Math.hypot(giantList[b].x - cx, giantList[b].z - cz));
+    const picked = [];
+    for (const k of order) {
+      if (picked.length >= 12) break;
+      if (picked.every((j) => Math.hypot(giantList[j].x - giantList[k].x, giantList[j].z - giantList[k].z) > 25)) picked.push(k);
+    }
+    const meshes = parts.map((c) => new THREE.InstancedMesh(c.geometry, c.material, picked.length));
+    const hide = new THREE.Matrix4().makeScale(0, 0, 0);
+    picked.forEach((k, j) => {
+      const t = giantList[k];
+      s = (Math.floor(Math.abs(t.x * 31.7 + t.z * 57.3)) % 100000) + 7;
+      const scale = 0.85 + rnd() * 0.3;   // the model is 20 m tall and 18 m across
+      mtx.compose(p.set(t.x, t.y || 0, t.z), q.setFromAxisAngle(up, rnd() * Math.PI * 2), sc.set(scale, scale, scale));
+      for (const m of meshes) m.setMatrixAt(j, mtx);
+      for (const g of giants) g.setMatrixAt(k, hide);
+    });
+    for (const g of giants) g.instanceMatrix.needsUpdate = true;
+    for (const m of meshes) {
+      m.castShadow = true; m.receiveShadow = true; m.userData.noCollide = true;
+      m.computeBoundingSphere();
+      group.add(m);
+    }
+  });
+  // the ordinary shade trees become the two modelled tropical trees
+  // ("Low-Poly And Realistic Trees For Tropical Areas" by Chenuka Wijesundara, CC BY 4.0) once loaded;
+  // the century-old giants, leaning lộc vừng and willows stay procedural
+  loadGLB('trees.glb').then((gltf) => {
+    if (!gltf) return;
+    const kinds = ['treeA', 'treeB'].map((n) => {
+      const parts = [];
+      gltf.scene.getObjectByName(n)?.traverse((c) => { if (c.isMesh) parts.push(c); });
+      return parts;
+    });
+    if (kinds.some((k) => !k.length)) return;
+    const lists = [[], []];
+    for (let i = 0; i < 3; i++) for (const t of buckets[i]) lists[(Math.floor(Math.abs(t.x * 13.3 + t.z * 7.1)) % 3) ? 0 : 1].push(t);
+    lists.forEach((list, k) => {
+      if (!list.length) return;
+      const meshes = kinds[k].map((c) => new THREE.InstancedMesh(c.geometry, c.material, list.length));
+      list.forEach((t, j) => {
+        s = (Math.floor(Math.abs(t.x * 31.7 + t.z * 57.3)) % 100000) + 7;
+        // treeA is 8.5 m, treeB 5.5 m in the file: grow them to the 10-16 m street trees of Hà Nội
+        const scale = (k === 0 ? 1.25 : 1.75) * (0.85 + rnd() * 0.4);
+        mtx.compose(p.set(t.x, t.y || 0, t.z), q.setFromAxisAngle(up, rnd() * Math.PI * 2), sc.set(scale, scale * (0.9 + rnd() * 0.2), scale));
+        for (const m of meshes) m.setMatrixAt(j, mtx);
+      });
+      for (const m of meshes) {
+        m.castShadow = true; m.receiveShadow = true; m.userData.noCollide = true;
+        m.computeBoundingSphere();
+        group.add(m);
+      }
+    });
+    for (const m of ordinary) m.visible = false;
+  });
   const wt = [willowTemplate(505), willowTemplate(606)];
   const wb = [[], []];
   willows.forEach((w, i) => wb[i % 2].push(w));

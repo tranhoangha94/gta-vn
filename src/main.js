@@ -7,7 +7,7 @@ import { Character } from './character.js';
 import { ChaseCamera } from './camera.js';
 import { GameAudio } from './audio.js';
 import { PAINTS } from './models.js';
-import { PRESETS, parseMapsUrl } from './locations.js';
+import { PRESETS } from './locations.js';
 import { RealWorld } from './worlds/real.js';
 import { OfflineCity, BLOCK, HALF_N, LANE } from './worlds/offline.js';
 import { spawnTraffic } from './traffic.js';
@@ -99,35 +99,17 @@ window.addEventListener('resize', () => {
 });
 
 // ---------------- menu ----------------
-const presetSel = $('preset');
-for (const p of PRESETS) {
-  const o = document.createElement('option');
-  o.value = p.id;
-  o.textContent = p.name;
-  presetSel.appendChild(o);
-}
+// For now the game has one place, Hồ Gươm; the other presets and Google 3D mode stay in the code for later.
+const HOME = PRESETS.find((p) => p.id === 'hn-hoguom');
+
 // The game's own token, set once in .env.local (gitignored): VITE_CESIUM_ION_TOKEN=eyJ...
-// Players never enter a key; without a token the Google 3D tab is simply disabled.
+// Players never enter a key or pick a mode: the game decides per place (see play button).
 const envToken = (import.meta.env.VITE_CESIUM_ION_TOKEN || import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '').trim();
-localStorage.removeItem('rc_api_key');
-if (!envToken) {
-  const rb = document.querySelector('.tab[data-tab=real]');
-  rb.disabled = true;
-  rb.title = 'Chưa cấu hình token cho bản build này';
-}
-presetSel.value = localStorage.getItem('rc_preset') || PRESETS[0].id;
-$('quality').value = localStorage.getItem('rc_quality') || '10';
-let tab = localStorage.getItem('rc_tab') || 'osm';
-if (tab === 'real' && !envToken) tab = 'osm';
-function setTab(t) {
-  tab = t;
-  document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === t));
-  for (const k of ['osm', 'real', 'offline']) $(`tab-${k}`).classList.toggle('hidden', t !== k);
-  $('locBlock').classList.toggle('hidden', t === 'offline');
-  showError('');
-}
-setTab(tab);
-document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => setTab(b.dataset.tab)));
+for (const k of ['rc_api_key', 'rc_tab', 'rc_quality']) localStorage.removeItem(k);
+for (const k of ['rc_preset']) localStorage.removeItem(k);
+
+// Google has only flat satellite imagery over Vietnam and its neighbours: build those from the map
+const flatImagery = (loc) => loc.lat > 8 && loc.lat < 23.5 && loc.lon > 102 && loc.lon < 110;
 
 function showError(msg) {
   if (!$('realError')) return;
@@ -138,24 +120,15 @@ function showError(msg) {
 
 $('playBtn').addEventListener('click', () => {
   audio.start();
-  localStorage.setItem('rc_tab', tab);
-  if (tab === 'offline') { startOffline(); return; }
-  const key = envToken;
-  let loc = null;
-  const url = $('mapsUrl').value.trim();
-  if (url) {
-    loc = parseMapsUrl(url);
-    if (!loc) { showError('Không đọc được toạ độ từ link. Link cần có dạng <code>@vĩ_độ,kinh_độ</code> (copy từ thanh địa chỉ Google Maps).'); return; }
-  } else {
-    loc = PRESETS.find((p) => p.id === presetSel.value);
-  }
   showError('');
-  localStorage.setItem('rc_preset', presetSel.value);
-  // Places with their own hand-built scene (Hồ Gươm) never use satellite imagery.
-  if (tab === 'osm' || loc.handBuilt) { startOSM(loc); return; }
-  localStorage.setItem('rc_quality', $('quality').value);
-  startReal(loc, key, +$('quality').value);
+  play(HOME);
 });
+
+// one mode: real Google 3D where it exists, otherwise the scene is built from the street map
+function play(loc) {
+  if (loc.handBuilt || flatImagery(loc) || !envToken) { startOSM(loc); return; }
+  startReal(loc, envToken, 10);
+}
 
 // ---------------- game start ----------------
 function resetGame() {
@@ -263,21 +236,9 @@ function updateLoading(dt) {
 }
 
 function failReal(err) {
-  let msg = `Không tải được bản đồ 3D (${String(err).slice(0, 160)}).`;
-  if (/^eyJ/.test(envToken) && /40[013]/.test(err)) {
-    msg = 'Cesium ion từ chối token của game (lỗi 401/403). Token trong .env.local cần còn hạn và tài khoản ion đã thêm asset <b>Google Photorealistic 3D Tiles</b>.';
-  } else if (/40[03]/.test(err) || /API key|PERMISSION|denied/i.test(err)) {
-    msg = 'Google từ chối API key (lỗi 400/403). Kiểm tra: key đúng, đã bật <b>Map Tiles API</b>, project đã bật billing, và giới hạn website của key cho phép <code>http://localhost:5173/*</code>.';
-  } else if (/429/.test(err)) {
-    msg = 'Vượt hạn mức Map Tiles API (lỗi 429). Thử lại sau hoặc tăng quota trong Google Cloud.';
-  } else if (err === 'timeout') {
-    msg = 'Hết thời gian chờ dữ liệu 3D ở vị trí này. Có thể khu vực không có dữ liệu, hoặc mạng chậm.';
-  }
-  resetGame();
-  state = 'menu';
-  $('loading').classList.add('hidden');
-  $('menu').classList.remove('hidden');
-  showError(msg);
+  // Google 3D unavailable here (no data, token refused, quota, network): build from the map instead
+  console.warn('Google 3D tiles failed, using the map scene:', err);
+  startOSM(currentLocation);
 }
 
 // Google has true 3D only in some cities; elsewhere (e.g. Hanoi) the tiles are satellite
@@ -361,19 +322,23 @@ async function startOSM(loc) {
   await new Promise((r) => setTimeout(r, 30));
   const prefYaw = -(loc.heading || 0) * DEG;
   const sp = city.findSpawn(0, 0, prefYaw);
-  active = new Vehicle(scene, collision, { type: 'scooter', color: 0xd32f2f, position: new THREE.Vector3(sp.x, 0.05, sp.z), yaw: sp.yaw });
-  vehicles.push(active);
-  // a parked car right behind
+  // the player starts on foot; their scooter is parked at the kerb right next to them
   const curb = currentLocation.driveLeft ? -3.2 : 3.2;
+  const rx = -Math.cos(sp.yaw), rz = Math.sin(sp.yaw), fx = Math.sin(sp.yaw), fz = Math.cos(sp.yaw);
+  const scooter = new Vehicle(scene, collision, { type: 'scooter', color: 0xd32f2f, position: new THREE.Vector3(sp.x + rx * curb * 0.75 + fx * 2, 0.05, sp.z + rz * curb * 0.75 + fz * 2), yaw: sp.yaw });
+  vehicles.push(scooter);
   const back = new THREE.Vector3(sp.x + Math.sin(sp.yaw) * 9 - Math.cos(sp.yaw) * curb, 0.05, sp.z + Math.cos(sp.yaw) * 9 + Math.sin(sp.yaw) * curb);
   vehicles.push(new Vehicle(scene, collision, { type: 'sedan', color: PAINTS[2], position: back, yaw: sp.yaw }));
-  const traffic = spawnOSMTraffic(scene, collision, city, active.pos, 14, 30);
+  const start = new THREE.Vector3(sp.x + rx * curb * 0.3, 0.05, sp.z + rz * curb * 0.3);
+  const traffic = spawnOSMTraffic(scene, collision, city, start, 14, 30);
   vehicles.push(...traffic);
-  city.spawnPedestrians(55, active.pos);
-  player = new Character(scene, collision, active.pos.clone());
-  player.setVisible(false);
+  city.spawnPedestrians(55, start);
+  player = new Character(scene, collision, start);
+  player.yaw = sp.yaw;
+  player.setVisible(true);
+  active = null;
   chase.yaw = sp.yaw;
-  chase.target.set(sp.x, 1.7, sp.z);
+  chase.target.set(start.x, 1.7, start.z);
   beginPlay();
 }
 
@@ -411,7 +376,7 @@ function beginPlay() {
   hadLock = false;
   $('clickToPlay').classList.remove('hidden');
   input.requestLock();
-  toast(mode === 'real' ? 'Bản đồ 3D thật từ Google · F để xuống xe' : mode === 'osm' ? 'Bản đồ thật từ OpenStreetMap · F để xuống xe / lấy xe' : 'Thành phố giả lập · F để xuống xe / cướp xe');
+  toast(mode === 'real' ? 'Bản đồ 3D thật từ Google · F để xuống xe' : mode === 'osm' ? (active ? 'F để xuống xe / lấy xe' : 'Bạn đang đi bộ · lại gần xe máy và bấm F để lên xe') : 'Thành phố giả lập · F để xuống xe / cướp xe');
 }
 
 // ---------------- pause ----------------

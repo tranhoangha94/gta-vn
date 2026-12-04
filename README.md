@@ -1,6 +1,6 @@
 # REAL CITY — game thế giới mở trên bản đồ 3D thật
 
-Lái xe, đi bộ, lấy xe… trên **bản đồ 3D chụp thật của Google (Photorealistic 3D Tiles)**, hoặc trong một thành phố giả lập không cần internet.
+Lái xe máy, ô tô, đi bộ quanh **Hồ Gươm, Hà Nội**: đường phố theo bản đồ thật, cảnh hồ vẽ lại như thật.
 
 ## Chạy
 
@@ -11,15 +11,16 @@ npm run dev
 
 Mở http://localhost:5173
 
-## Ba chế độ
+## Bản đồ
 
-1. **Bản đồ thật (mặc định, miễn phí, không cần key)**: đường phố, toà nhà, hồ, cây dựng từ dữ liệu **OpenStreetMap** thật. Có ô tô, **xe máy** chạy theo mạng đường thật và người đi bộ.
-   - **Hồ Gươm (Hồ Hoàn Kiếm)** có sẵn dữ liệu trong `public/data/hoankiem.json` (chạy offline). Đường phố theo bản đồ; cảnh hồ được vẽ lại theo ảnh tham khảo: nước hồ xanh ngọc phản chiếu bờ hồ, Tháp Rùa đúng kích thước thật (6,28 × 4,54 m, cao 8,8 m, cửa vòm gothic), cầu Thê Húc đỏ son, cây cổ thụ, liễu rủ, gò đảo có lau sậy; nhà cửa có gờ tầng, bồn nước inox và vết ố, rêu mốc theo thời gian.
-   - Nơi khác: chọn trong danh sách hoặc dán link Google Maps → tải trực tiếp từ Overpass API.
-2. **Ảnh 3D Google**: ảnh chụp 3D Google Photorealistic ở các thành phố lớn có dữ liệu 3D. Người chơi không phải nhập key: game dùng token đặt sẵn trong `.env.local` (`VITE_CESIUM_ION_TOKEN=...`, file này không đưa lên git). Nơi Google chỉ có ảnh vệ tinh phẳng (như Việt Nam) game tự chuyển sang chế độ 1.
-3. **Giả lập**: thành phố tự sinh, không cần mạng.
+Hiện có một khu vực: **Hồ Gươm (Hồ Hoàn Kiếm), Hà Nội**. Bấm **Chơi** là vào, không cần key, chạy được cả khi không có mạng (dữ liệu trong `public/data/hoankiem.json`).
 
-**Chọn đúng chỗ trên Street View:** mở Google Maps / Street View tại nơi muốn chơi → copy URL → dán vào ô "link Google Maps / Street View".
+- Đường phố theo bản đồ OpenStreetMap thật; có xe máy, ô tô chạy theo mạng đường và người đi bộ.
+- Cảnh hồ được vẽ lại theo ảnh tham khảo: nước hồ xanh ngọc phản chiếu bờ hồ, Tháp Rùa đúng kích thước thật (6,28 × 4,54 m, cao 8,8 m, cửa vòm gothic), cầu Thê Húc đỏ son, đền Ngọc Sơn, Tháp Bút, cây cổ thụ, liễu rủ, gò đảo có lau sậy.
+- Nhà cửa có gờ tầng, bồn nước inox trên mái, vết ố, rêu mốc theo thời gian.
+- Rơi xuống hồ thì được đưa về bờ.
+
+Code cho các địa điểm khác và ảnh 3D Google (`src/worlds/real.js`, token trong `.env.local`) vẫn giữ lại để mở rộng sau.
 
 ## Điều khiển
 
@@ -46,10 +47,15 @@ Mở http://localhost:5173
 
 ## Giới hạn
 
-- Bản đồ Google là một lớp vỏ ảnh chụp: xe/cây có sẵn trong ảnh là vật cản cứng, không di chuyển được.
-- Chế độ ảnh 3D: nơi Google chỉ có ảnh vệ tinh phẳng (như Hồ Gươm) game tự chuyển sang **chế độ kết hợp**: mặt đất, đường, mặt hồ là ảnh vệ tinh thật; toà nhà, Tháp Rùa, cầu Thê Húc, cây, xe AI, người đi bộ dựng từ OpenStreetMap. Nơi có 3D thật (Mỹ, Nhật, Âu) thì không có xe AI/người đi bộ.
 - Toà nhà OSM không có độ cao thì được ước lượng (3–5 tầng); mặt tiền dùng texture vẽ bằng code, không phải ảnh chụp.
-- Bản build dùng token trong `.env.local` sẽ chứa token trong file JS; nên giới hạn token theo tên miền trên trang Cesium ion.
-- Độ phủ 3D của Google ở Việt Nam ít hơn Mỹ/Nhật/Châu Âu; nơi không có 3D sẽ chỉ thấy địa hình + ảnh vệ tinh.
+- Cảnh hồ khá nặng (cây lá dày, mặt nước phản chiếu); máy yếu có thể giật.
 
 Dữ liệu bản đồ © OpenStreetMap contributors, ODbL.
+
+Nhân vật người chơi dựa trên ["Asian Guy"](https://sketchfab.com/3d-models/asian-guy-030fa3fd4bba4139969665b610fa451a) của [thuberchs](https://sketchfab.com/thuberchs), giấy phép [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/). Đã chỉnh sửa: bỏ nền, giảm lưới, thêm vành mũ, sửa texture, hạ tay, gắn xương và thêm hoạt ảnh đứng/đi/chạy.
+
+Các model khác (Sketchfab, giấy phép [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/); đã chỉnh sửa: đổi tỉ lệ, giảm lưới, nén texture):
+- Tháp Rùa: ["Tháp Rùa - Turtle Tower on Hoan Kiem Lake"](https://sketchfab.com/3d-models/thap-rua-turtle-tower-on-hoan-kiem-lake-a22adcd051914e2e911debf0730cab28) của [minhduc26119931](https://sketchfab.com/minhduc26119931). Texture được làm sáng và ấm màu hơn.
+- Cây bóng mát: ["Low-Poly And Realistic Trees For Tropical Areas"](https://sketchfab.com/3d-models/low-poly-and-realistic-trees-for-tropical-areas-538245447f80470c8f8f720d534ee12b) của [Chenuka Wijesundara](https://sketchfab.com/ChenukaWijesundara).
+- Cây đa: ["Chinese Banyan (Ficus Microcarpa)"](https://sketchfab.com/3d-models/chinese-banyan-ficus-microcarpa-2a0dbcdf8f5d48f5ad79987c7a8170ce) của [Valery.Li](https://sketchfab.com/Valery.Li).
+- Cỏ trên gò Tháp Rùa: ["Realtime Grass"](https://sketchfab.com/3d-models/realtime-grass-07d38555cae844f7abdeace9d19c4777) của [mfhscoobydoo](https://sketchfab.com/mfhscoobydoo).

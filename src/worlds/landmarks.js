@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { weathered } from './weathering.js';
+import { loadGLB } from './glbAssets.js';
 
 // Hand-built Hoan Kiem landmarks, placed and oriented from their real OSM footprints.
 
@@ -112,6 +113,29 @@ export function buildLandmarks(city) {
       t.position.set(o.x, y0, o.z);
       t.rotation.y = o.rot;
       colliders.add(t);
+      // swap in the detailed model ("Tháp Rùa" by minhduc26119931, CC BY 4.0) once it has loaded;
+      // collisions keep using the hull built from the procedural tower below
+      const eastSign = Math.sin(o.rot) < 0 ? 1 : -1;
+      loadGLB('thap-rua.glb').then((gltf) => {
+        if (!gltf) return;
+        const m = gltf.scene.clone();
+        // the model's round top window is on its local -Z long face
+        m.rotation.y = eastSign === 1 ? Math.PI : 0;
+        m.position.y = -0.15;   // sink the plinth a little into the mound
+        m.traverse((c) => {
+          if (!c.isMesh) return;
+          c.castShadow = true; c.receiveShadow = true; c.userData.noCollide = true;
+          // texture brightened and warmed in Blender to match the photos; no metal so the plaster stays matte
+          const mt = c.material;
+          mt.metalness = 0; mt.metalnessMap = null;
+          mt.roughness = 0.9;
+          mt.color.setScalar(1.1);
+          mt.needsUpdate = true;
+        });
+        for (const c of t.children) c.visible = false;
+        t.add(m);
+      });
+      if (isl) group.add(grassLawn(isl, o));
     } else if (sp.kind === 'temple') {
       const t = new THREE.Group();
       const wallH = 3.6;
@@ -250,6 +274,54 @@ export function buildLandmarks(city) {
   hull.visible = false;
   colliders.traverse((m) => { m.userData.noCollide = true; });
   return { group, colliders: hull };
+}
+
+// Tall grass on the tower's islet (Gò Rùa): three clump models ("Realtime Grass" by mfhscoobydoo,
+// CC BY 4.0), each about 2 x 1.5 m and 0.47 m tall, instanced over the mound and kept off the tower plinth.
+function grassLawn(isl, tower) {
+  const lawn = new THREE.Group();
+  loadGLB('grass.glb').then((gltf) => {
+    if (!gltf) return;
+    const kinds = [];
+    gltf.scene.traverse((c) => { if (c.isMesh) kinds.push(c); });
+    if (!kinds.length) return;
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (const p of isl.ring) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); z0 = Math.min(z0, p.z); z1 = Math.max(z1, p.z); }
+    const c = Math.cos(tower.rot), s = Math.sin(tower.rot);
+    let seed = 7;
+    const r = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+    const spots = kinds.map(() => []);
+    const want = Math.min(2400, Math.floor((x1 - x0) * (z1 - z0) / 1.1));
+    for (let i = 0, tries = 0; i < want && tries < want * 4; tries++) {
+      const x = x0 + r() * (x1 - x0), z = z0 + r() * (z1 - z0);
+      if (!pointIn(x, z, isl.ring)) continue;
+      // tower-local coordinates: skip the 8.5 x 6.7 m plinth
+      const dx = x - tower.x, dz = z - tower.z;
+      const u = dx * c - dz * s, v = dx * s + dz * c;
+      if (Math.abs(u) < 4.6 && Math.abs(v) < 3.7) continue;
+      spots[Math.floor(r() * kinds.length)].push([x, isl.height(x, z), z, r() * Math.PI * 2, 0.7 + r() * 0.6]);
+      i++;
+    }
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), pos = new THREE.Vector3(), sc = new THREE.Vector3();
+    kinds.forEach((k, i) => {
+      if (!spots[i].length) return;
+      // blade cards lit like the ground they grow from (their own normals turn half of them black)
+      const geo = k.geometry.clone();
+      const n = geo.attributes.normal;
+      for (let j = 0; j < n.count; j++) n.setXYZ(j, 0, 1, 0);
+      const mat = k.material.clone();
+      mat.side = THREE.DoubleSide;
+      mat.alphaTest = 0.5;
+      mat.transparent = false;
+      const mesh = new THREE.InstancedMesh(geo, mat, spots[i].length);
+      spots[i].forEach(([x, y, z, yaw, size], j) => mesh.setMatrixAt(j, m4.compose(pos.set(x, y - 0.03, z), q.setFromAxisAngle(up, yaw), sc.set(size, 0.8 + size * 0.4, size))));
+      mesh.receiveShadow = true;
+      mesh.userData.noCollide = true;
+      mesh.computeBoundingSphere();
+      lawn.add(mesh);
+    });
+  });
+  return lawn;
 }
 
 function islandAt(city, p) {

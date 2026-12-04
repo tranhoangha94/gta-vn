@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createHuman, createBlobShadow } from './models.js';
+import { loadPlayerModel, PlayerAvatar } from './playerModel.js';
 
 const _o = new THREE.Vector3();
 const _d = new THREE.Vector3();
@@ -8,9 +9,19 @@ const _d = new THREE.Vector3();
 export class Character {
   constructor(scene, world, position, opts = {}) {
     this.world = world;
+    this.root = new THREE.Group();
     this.human = createHuman(opts);
-    this.root = this.human.root;
+    this.root.add(this.human.root);
     scene.add(this.root);
+    // swap in the Blender-made rigged model once it has loaded (the procedural figure stays if it can't)
+    if (opts.realistic !== false) {
+      loadPlayerModel().then((gltf) => {
+        if (!gltf || this.disposed) return;
+        this.root.remove(this.human.root);
+        this.human = new PlayerAvatar(gltf);
+        this.root.add(this.human.root);
+      });
+    }
     this.shadow = createBlobShadow(0.9, 0.9, 0.6);
     scene.add(this.shadow);
     this.pos = position.clone();
