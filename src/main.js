@@ -6,6 +6,7 @@ import { ACTIONS, FIXED, bindings, bind, resetBindings, keyName, keysText } from
 import { Vehicle, resolveCarCollisions } from './vehicle.js';
 import { Character } from './character.js';
 import { ChaseCamera } from './camera.js';
+import { Dragon } from './dragon.js';
 import { GameAudio } from './audio.js';
 import { PAINTS } from './models.js';
 import { PRESETS } from './locations.js';
@@ -602,6 +603,33 @@ function nearestEnterable() {
   return best;
 }
 
+// ---------------- dragon ----------------
+let dragon = null;
+const flying = () => !!(dragon && dragon.flying);
+function toggleDragon() {
+  if (flying()) {
+    // land under the head, never in the lake
+    const p = dragon.pos;
+    const g = collision.groundAt(p.x, p.y + 5, p.z, 2000);
+    if (city?.isWater?.(p.x, p.z)) { toast('Không đáp xuống hồ được · bay vào bờ rồi bấm lại'); return; }
+    player.pos.set(p.x, g ? g.y + 0.1 : p.y, p.z);
+    player.vel.set(0, 0, 0); player.vy = 0;
+    player.yaw = dragon.yaw;
+    player.onGround = false;
+    player.setVisible(true);
+    dragon.hide();
+    toast('Đã trở lại hình người');
+    return;
+  }
+  if (active) toggleVehicle();
+  if (active) return;   // still in a fast car
+  if (!dragon || dragon.scene !== scene) dragon = new Dragon(scene);
+  player.setVisible(false);
+  dragon.spawn(player.pos.clone().add(new THREE.Vector3(0, 6, 0)), chase.yaw);
+  chase.pitch = 0.25;
+  toast(`Hóa rồng! ${keysText('forward')[0]} bay · chuột chọn hướng · ${keysText('jump')[0]} lên · ${keysText('descend')[0]} xuống · ${keysText('sprint')[0]} tăng tốc · ${keysText('dragon')[0]} đáp`, 6);
+}
+
 function toggleVehicle() {
   if (active) {
     if (active.speedKmh > 25) { toast('Giảm tốc trước khi xuống xe'); return; }
@@ -640,11 +668,16 @@ function toggleVehicle() {
 function update(dt) {
   if (input.actPressed('photo')) { photo = !photo; document.body.classList.toggle('photo', photo); }
   if (input.actPressed('camera')) chase.mode = (chase.mode + 1) % 3;
-  if (input.actPressed('enter')) toggleVehicle();
+  if (input.actPressed('dragon')) toggleDragon();
+  else if (input.actPressed('enter') && !flying()) toggleVehicle();
   if (input.actPressed('help')) toggleKeyHelp();
 
   const camYaw = chase.yaw;
-  if (active) {
+  if (flying()) {
+    audio.horn(false);
+    dragon.update(dt, input, chase, collision);
+    player.pos.copy(dragon.pos);
+  } else if (active) {
     const v = active;
     v.input.throttle = input.act('forward') ? 1 : 0;
     v.input.brake = input.act('back') ? 1 : 0;
@@ -682,7 +715,7 @@ function update(dt) {
 
   // vehicles
   const obstacles = vehicles.slice();
-  if (!active) obstacles.push(player);
+  if (!active && !flying()) obstacles.push(player);
   for (const v of vehicles) {
     const idle = v !== active && !v.ai && v.onGround && v.vel.lengthSq() < 0.01;
     if (idle) continue;
@@ -706,7 +739,7 @@ function update(dt) {
     }
     v.root.position.x = v.pos.x; v.root.position.z = v.pos.z;
   }
-  if (city) city.updatePedestrians(dt, vehicles, active ? null : player);
+  if (city) city.updatePedestrians(dt, vehicles, active || flying() ? null : player);
   if (city && city.update) city.update(dt);
   if (city && city.driveWays) {
     const fpos = active ? active.pos : player.pos;
@@ -715,7 +748,7 @@ function update(dt) {
     const waterLine = city.hybrid ? city.baseY + 0.3 : -0.9;
     const inWater = (o) => o.pos.y < waterLine && city.isWater(o.pos.x, o.pos.z);
     if (active && inWater(active)) { toast('Xe rơi xuống hồ! Đưa về bờ…'); active.respawnSafe(); chase.addShake(0.6); }
-    if (!active && inWater(player)) { toast('Rơi xuống hồ! Đưa về bờ…'); player.pos.copy(player.lastSafe); player.pos.y += 0.5; player.vy = 0; }
+    if (!active && !flying() && inWater(player)) { toast('Rơi xuống hồ! Đưa về bờ…'); player.pos.copy(player.lastSafe); player.pos.y += 0.5; player.vy = 0; }
   }
 
   // feedback
@@ -749,17 +782,26 @@ function update(dt) {
     audio.updateCar(false, 0, 0, 0, 0, false);
     $('drift').classList.add('hidden');
   }
-  $('speedo').classList.toggle('hidden', !active);
+  if (flying()) {
+    // speedo shows speed and height above the ground
+    const g = collision.groundAt(dragon.pos.x, dragon.pos.y, dragon.pos.z, 600);
+    $('speed').textContent = Math.round(dragon.speed * 3.6);
+    $('gear').textContent = `${Math.round(dragon.pos.y - (g ? g.y : 0))}m`;
+    $('nitroFill').style.width = `${Math.min(1, dragon.speed / 60) * 100}%`;
+  }
+  $('speedo').classList.toggle('hidden', !active && !flying());
 
   // prompt
-  if (!active) {
+  if (!active && !flying()) {
     const v = nearestEnterable();
     $('prompt').textContent = v ? (v.ai ? 'Nhấn F để lấy xe' : `Nhấn F để lên xe (${v.spec.name})`) : '';
     $('prompt').classList.toggle('hidden', !v);
   } else $('prompt').classList.add('hidden');
 
   // camera
-  const focus = active
+  const focus = flying()
+    ? { pos: dragon.pos, yaw: dragon.yaw, speed: dragon.speed, inCar: false, fly: true, boost: dragon.boosting }
+    : active
     ? { pos: active.root.position, yaw: active.yaw, speed: active.forwardSpeed, inCar: true, boost: active.boosting }
     : { pos: player.pos, yaw: player.yaw, speed: player.speed, inCar: false };
   chase.update(dt, input, focus);

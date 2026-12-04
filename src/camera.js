@@ -41,13 +41,14 @@ export class ChaseCamera {
     }
 
     const hood = focus.inCar && this.mode === 2;
-    const baseDist = focus.inCar ? (this.mode === 1 ? 11 : 6.8) : 3.6;
-    const height = focus.inCar ? (this.mode === 1 ? 2.4 : 1.7) : 1.55;
-    const wantDist = baseDist * this.zoom + (focus.inCar ? Math.min(2.5, Math.abs(focus.speed) * 0.04) : 0);
+    // flying: the 28 m dragon trails behind its head, so sit well back past the tail
+    const baseDist = focus.fly ? (this.mode === 1 ? 54 : 40) : focus.inCar ? (this.mode === 1 ? 11 : 6.8) : 3.6;
+    const height = focus.fly ? 7 : focus.inCar ? (this.mode === 1 ? 2.4 : 1.7) : 1.55;
+    const wantDist = baseDist * this.zoom + (focus.inCar || focus.fly ? Math.min(focus.fly ? 8 : 2.5, Math.abs(focus.speed) * (focus.fly ? 0.12 : 0.04)) : 0);
 
     _t.set(focus.pos.x, focus.pos.y + height, focus.pos.z);
-    this.target.lerp(_t, Math.min(1, dt * (focus.inCar ? 14 : 18)));
-    if (this.target.distanceToSquared(_t) > 400) this.target.copy(_t);
+    this.target.lerp(_t, Math.min(1, dt * (focus.inCar || focus.fly ? 14 : 18)));
+    if (this.target.distanceToSquared(_t) > (focus.fly ? 3600 : 400)) this.target.copy(_t);
 
     if (hood) {
       const f = new THREE.Vector3(Math.sin(focus.yaw), 0, Math.cos(focus.yaw));
@@ -76,7 +77,7 @@ export class ChaseCamera {
       this.shake *= Math.exp(-dt * 6);
     }
 
-    const fovTarget = this.baseFov + (focus.inCar ? Math.min(18, Math.abs(focus.speed) * 0.28) + (focus.boost ? 8 : 0) : 0);
+    const fovTarget = this.baseFov + (focus.inCar || focus.fly ? Math.min(18, Math.abs(focus.speed) * 0.28) + (focus.boost ? 8 : 0) : 0);
     this.camera.fov += (fovTarget - this.camera.fov) * Math.min(1, dt * 3);
     this.camera.updateProjectionMatrix();
   }

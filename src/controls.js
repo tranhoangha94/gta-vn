@@ -8,6 +8,8 @@ export const ACTIONS = [
   { id: 'jump', label: 'Nhảy · phanh tay', keys: ['Space', null] },
   { id: 'sprint', label: 'Chạy · nitro', keys: ['ShiftLeft', 'ShiftRight'] },
   { id: 'enter', label: 'Lên / xuống xe', keys: ['KeyF', null] },
+  { id: 'dragon', label: 'Hóa rồng / đáp xuống', keys: ['KeyG', null] },
+  { id: 'descend', label: 'Rồng bay xuống', keys: ['KeyQ', null] },
   { id: 'horn', label: 'Còi', keys: ['KeyH', null] },
   { id: 'lights', label: 'Bật / tắt đèn xe', keys: ['KeyL', null] },
   { id: 'reset', label: 'Lật xe / thoát kẹt', keys: ['KeyR', null] },
