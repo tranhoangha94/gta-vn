@@ -61,9 +61,10 @@ export function registerRider(body, rider, helmet) {
 
 // Motorbike body space (from createMotorbike): seat top ≈ y 0.89 at z -0.38, grips at y 1.08 z 0.5 (±0.3),
 // floorboard ≈ y 0.36 between z -0.05 and 0.3.
-const SEAT_HIP = new THREE.Vector3(0, 0.97, -0.36);
-const GRIP = 0.29, GRIP_Y = 1.06, GRIP_Z = 0.44;
-const FOOT_Y = 0.38, FOOT_Z = 0.12, FOOT_X = 0.17;
+// (matched to the Spacy model in public/models/scooter.glb: seat top 0.84, grips at ±0.25, 0.98 high, 0.28 ahead)
+const SEAT_HIP = new THREE.Vector3(0, 0.94, -0.3);
+const GRIP = 0.25, GRIP_Y = 0.98, GRIP_Z = 0.27;
+const FOOT_Y = 0.31, FOOT_Z = 0.08, FOOT_X = 0.16;
 
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _t = new THREE.Vector3();
 const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion();
@@ -136,6 +137,6 @@ function seat({ body, rider, helmet }) {
   const head = bone.head.getWorldPosition(new THREE.Vector3());
   body.remove(rider.root);
   body.add(holder);
-  if (helmet) helmet.position.set(head.x, head.y + 0.1, head.z + 0.01);
+  if (helmet) { helmet.position.set(head.x, head.y + 0.05, head.z + 0.02); helmet.scale.setScalar(1.2); }
   rider.root = holder;
 }

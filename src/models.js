@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { registerRider } from './crowd.js';
+import { loadGLB } from './worlds/glbAssets.js';
 
 // Collapse a group's direct mesh children into one mesh per material (fewer draw calls).
 function mergeByMaterial(group) {
@@ -202,8 +203,40 @@ export function createCarModel(type = 'sedan', color = 0xb0151e) {
   // costs every lit pixel, so parked/AI cars never carry them.
   const beams = [];
 
+  // swap in the low-poly car models (fictional makes by Daniel Zhabotinsky, CC BY 4.0: Kiri '86, Shvan '92,
+  // Hazer Turbo '81; trim baked to one texture in Blender). The body panels keep this car's own paint.
+  loadGLB(`car-${CAR_FILES[type] || 'sedan'}.glb`).then((gltf) => {
+    if (!gltf) return;
+    const find = (test) => { let f = null; gltf.scene.traverse((o) => { if (!f && o.isMesh && test(o.name)) f = o; }); return f; };
+    const trim = find((n) => n.endsWith('_trim')), panels = find((n) => n.endsWith('_paint')), glass = find((n) => n.endsWith('_glass'));
+    if (!trim || !panels) return;
+    shell.visible = false;
+    const t = trim.clone(); t.castShadow = true; t.receiveShadow = true;
+    const pn = panels.clone(); pn.material = paint; pn.castShadow = true; pn.receiveShadow = true;
+    body.add(t, pn);
+    if (glass) { const gl = glass.clone(); gl.material = carGlassMat; body.add(gl); }
+    if (type === 'taxi') {
+      const sign = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.16, 0.22), new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffe9a8, emissiveIntensity: 0.4 }));
+      sign.position.set(0, 1.47, -0.25);
+      body.add(sign);
+    }
+    for (const wl of wheels) {
+      const key = `wheel${wl.front ? 'F' : 'R'}${wl.pivot.position.x > 0 ? 'L' : 'R'}`;
+      const src = find((n) => n.startsWith(key));
+      if (!src) continue;
+      const w = src.clone();
+      w.position.set(0, 0, 0);
+      w.castShadow = true;
+      wl.spin.clear();
+      wl.spin.add(w);
+      wl.pivot.position.copy(src.position);
+    }
+  });
+
   return { root, body, wheels, headMat, tailMat, beams, paint, spec };
 }
+const CAR_FILES = { sedan: 'sedan', taxi: 'sedan', suv: 'suv', sport: 'sport' };
+const carGlassMat = new THREE.MeshPhysicalMaterial({ color: 0x1c2530, metalness: 0.1, roughness: 0.05, transparent: true, opacity: 0.6, clearcoat: 1 });
 
 // ---------- humans ----------
 const SKINS = [0xf1c27d, 0xe0ac69, 0xc68642, 0x8d5524, 0xffdbac];
@@ -405,5 +438,59 @@ export function createScooterModel(color = 0xb0151e) {
     root.add(pivot);
     wheels.push({ pivot, spin, front });
   }
+  // swap in the scanned-looking scooter ("Honda Spacy" by RusikBBK, CC BY 4.0; decimated and baked to one
+  // texture in Blender) once it has loaded; wheels go onto the same pivots so they still spin and steer
+  loadGLB('scooter.glb').then((gltf) => {
+    if (!gltf) return;
+    const bodyMesh = gltf.scene.getObjectByName('spacy');
+    if (!bodyMesh) return;
+    const m = bodyMesh.clone();
+    m.material = paintedScooterMaterial(bodyMesh.material, color);
+    m.castShadow = true;
+    shell.visible = false;
+    body.add(m);
+    for (const wl of wheels) {
+      const src = gltf.scene.getObjectByName(wl.front ? 'wheelF' : 'wheelR');
+      if (!src) continue;
+      const w = src.clone();
+      w.position.set(0, 0, 0);
+      w.castShadow = true;
+      wl.spin.clear();
+      wl.spin.add(w);
+      wl.pivot.position.set(src.position.x, src.position.y, src.position.z);
+    }
+  });
   return { root, body, wheels, headMat, tailMat, beams: [], paint, spec, rider };
+}
+
+// The scooter's baked texture is red; repaint its red panels in the bike's colour (one texture per colour).
+const scooterMats = new Map();
+function paintedScooterMaterial(base, color) {
+  if (scooterMats.has(color)) return scooterMats.get(color);
+  const mat = base.clone();
+  const img = base.map?.image;
+  if (img && img.width) {
+    const c = document.createElement('canvas');
+    c.width = img.width; c.height = img.height;
+    const x = c.getContext('2d');
+    x.drawImage(img, 0, 0);
+    const d = x.getImageData(0, 0, c.width, c.height), px = d.data;
+    const tint = new THREE.Color(color);
+    const tl = Math.max(0.05, (tint.r + tint.g + tint.b) / 3);
+    for (let i = 0; i < px.length; i += 4) {
+      const r = px[i], g = px[i + 1], b = px[i + 2];
+      if (r < 40 || r < g * 1.7 || r < b * 1.7) continue;   // not the red paint
+      const l = r / 255 / 0.55;   // brightness relative to the paint's own mid red
+      px[i] = Math.min(255, tint.r / tl * l * 0.45 * 255);
+      px[i + 1] = Math.min(255, tint.g / tl * l * 0.45 * 255);
+      px[i + 2] = Math.min(255, tint.b / tl * l * 0.45 * 255);
+    }
+    x.putImageData(d, 0, 0);
+    const tex = new THREE.CanvasTexture(c);
+    tex.flipY = base.map.flipY; tex.colorSpace = base.map.colorSpace; tex.anisotropy = 4;
+    mat.map = tex;
+  }
+  mat.metalness = 0.2; mat.roughness = 0.45;
+  scooterMats.set(color, mat);
+  return mat;
 }
