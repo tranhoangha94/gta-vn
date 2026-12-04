@@ -7,3 +7,4 @@ dist/
 
 # Blender work files and downloaded model sources (large; the game uses public/models/*.glb)
 art/
+Blender/

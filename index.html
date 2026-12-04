@@ -53,7 +53,18 @@
       <h2>TẠM DỪNG</h2>
       <button id="resumeBtn" class="play">TIẾP TỤC</button>
       <button id="muteBtn" class="ghost">Tắt âm thanh</button>
+      <button id="settingsBtn" class="ghost">Cài đặt</button>
       <button id="menuBtn" class="ghost">Đổi địa điểm / về menu</button>
+    </div>
+    <div id="settings" class="menu-card narrow hidden">
+      <h2>CÀI ĐẶT</h2>
+      <div class="setting"><span>Âm lượng</span><input id="setVolume" type="range" min="0" max="100" step="5"><b id="setVolumeVal"></b></div>
+      <div class="setting"><span>Độ nhạy chuột</span><input id="setSens" type="range" min="30" max="250" step="10"><b id="setSensVal"></b></div>
+      <div class="setting"><span>Góc nhìn (FOV)</span><input id="setFov" type="range" min="50" max="90" step="2"><b id="setFovVal"></b></div>
+      <div class="setting"><span>Đồ hoạ</span>
+        <select id="setQuality"><option value="low">Thấp (máy yếu)</option><option value="medium">Trung bình</option><option value="high">Cao</option></select></div>
+      <div class="setting"><span>Đảo trục chuột dọc</span><input id="setInvert" type="checkbox"></div>
+      <button id="settingsBack" class="play">XONG</button>
     </div>
   </div>
 

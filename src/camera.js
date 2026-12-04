@@ -26,8 +26,9 @@ export class ChaseCamera {
   update(dt, input, focus) {
     // focus: { pos, yaw, speed, inCar, height }
     if (input.mouseDX || input.mouseDY) this.idle = 0; else this.idle += dt;
-    this.yaw -= input.mouseDX * 0.0025;
-    this.pitch = THREE.MathUtils.clamp(this.pitch + input.mouseDY * 0.0022, -0.5, 1.25);
+    const sens = this.sensitivity ?? 1;
+    this.yaw -= input.mouseDX * 0.0025 * sens;
+    this.pitch = THREE.MathUtils.clamp(this.pitch + input.mouseDY * 0.0022 * sens * (this.invertY ? -1 : 1), -0.5, 1.25);
     if (input.wheel) this.zoom = THREE.MathUtils.clamp(this.zoom + input.wheel * 0.12, 0.5, 2.2);
 
     // auto-recentre behind a moving car when the mouse is idle

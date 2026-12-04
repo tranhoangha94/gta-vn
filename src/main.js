@@ -68,6 +68,7 @@ function buildScene(realMode) {
   scene.add(hemi);
   sun = new THREE.DirectionalLight(0xfff2df, realMode ? 2.4 : 2.7);
   sun.userData.dir = sunDir.clone();
+  sun.userData.real = realMode;
   scene.add(sun, sun.target);
   if (!realMode) {
     renderer.shadowMap.enabled = true;
@@ -88,6 +89,7 @@ function buildScene(realMode) {
   }
   collision = new CollisionWorld();
   chase = new ChaseCamera(camera, collision);
+  applySettings();
 }
 
 window.addEventListener('resize', () => {
@@ -399,6 +401,8 @@ function pause() {
 function resume() {
   state = 'playing';
   $('pause').classList.add('hidden');
+  $('settings').classList.add('hidden');
+  $('pause').querySelector('.menu-card').classList.remove('hidden');
   clock.getDelta();
 }
 $('resumeBtn').addEventListener('click', () => { resume(); input.requestLock(); });
@@ -406,6 +410,59 @@ $('muteBtn').addEventListener('click', () => {
   audio.setMuted(!audio.muted);
   $('muteBtn').textContent = audio.muted ? 'Bật âm thanh' : 'Tắt âm thanh';
 });
+// ---------------- settings (pause menu), kept in localStorage ----------------
+const SETTINGS_KEY = 'realcity.settings';
+const settings = Object.assign({ volume: 60, sens: 100, fov: 62, quality: 'high', invert: false },
+  (() => { try { return JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {}; } catch { return {}; } })());
+const QUALITY = {
+  low: { ratio: 0.75, shadows: false, shadowSize: 1024 },
+  medium: { ratio: 1, shadows: true, shadowSize: 1024 },
+  high: { ratio: 1.75, shadows: true, shadowSize: 2048 },
+};
+function applySettings() {
+  audio.setVolume(settings.volume / 100);
+  const q = QUALITY[settings.quality] || QUALITY.high;
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, q.ratio));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  if (sun && !sun.userData.real) {
+    if (renderer.shadowMap.enabled !== q.shadows || sun.shadow.mapSize.x !== q.shadowSize) {
+      renderer.shadowMap.enabled = q.shadows;
+      sun.castShadow = q.shadows;
+      sun.shadow.mapSize.set(q.shadowSize, q.shadowSize);
+      sun.shadow.map?.dispose();
+      sun.shadow.map = null;
+      scene.traverse((o) => { if (o.material) for (const m of [].concat(o.material)) m.needsUpdate = true; });
+    }
+  }
+  if (chase) { chase.sensitivity = settings.sens / 100; chase.invertY = settings.invert; chase.baseFov = settings.fov; }
+}
+function syncSettingsUI() {
+  $('setVolume').value = settings.volume; $('setVolumeVal').textContent = settings.volume;
+  $('setSens').value = settings.sens; $('setSensVal').textContent = `${(settings.sens / 100).toFixed(1)}×`;
+  $('setFov').value = settings.fov; $('setFovVal').textContent = `${settings.fov}°`;
+  $('setQuality').value = settings.quality;
+  $('setInvert').checked = settings.invert;
+}
+for (const [id, key, num] of [['setVolume', 'volume', 1], ['setSens', 'sens', 1], ['setFov', 'fov', 1], ['setQuality', 'quality', 0], ['setInvert', 'invert', 2]]) {
+  $(id).addEventListener('input', (e) => {
+    settings[key] = num === 1 ? Number(e.target.value) : num === 2 ? e.target.checked : e.target.value;
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+    syncSettingsUI();
+    applySettings();
+  });
+}
+$('settingsBtn').addEventListener('click', () => {
+  syncSettingsUI();
+  $('pause').querySelector('.menu-card').classList.add('hidden');
+  $('settings').classList.remove('hidden');
+});
+$('settingsBack').addEventListener('click', () => {
+  $('settings').classList.add('hidden');
+  $('pause').querySelector('.menu-card').classList.remove('hidden');
+});
+syncSettingsUI();
+applySettings();
+
 $('menuBtn').addEventListener('click', () => {
   resetGame();
   state = 'menu';
@@ -559,6 +616,8 @@ function update(dt) {
     if (dir.lengthSq() > 1) dir.normalize();
     player.update(dt, dir, input.down('ShiftLeft', 'ShiftRight'), input.justPressed('Space'));
     if (input.justPressed('KeyR')) { player.pos.y += 2; player.onGround = false; }
+    // tree trunks are solid
+    if (city?.pushOutOfTrunks?.(player.pos, player.radius)) player.root.position.copy(player.pos);
     // cars push the player around
     for (const v of vehicles) {
       const dx = player.pos.x - v.pos.x, dz = player.pos.z - v.pos.z;
@@ -589,6 +648,17 @@ function update(dt) {
     v.update(dt);
   }
   resolveCarCollisions(vehicles);
+  // cars stop against tree trunks instead of driving through them
+  if (city?.pushOutOfTrunks) for (const v of vehicles) {
+    const hit = city.pushOutOfTrunks(v.pos, v.spec.width * 0.45);
+    if (!hit) continue;
+    const into = v.vel.x * hit.nx + v.vel.z * hit.nz;
+    if (into < 0) {
+      v.vel.x -= hit.nx * into * 1.3; v.vel.z -= hit.nz * into * 1.3;
+      if (v === active) v.impact = Math.max(v.impact || 0, -into);
+    }
+    v.root.position.x = v.pos.x; v.root.position.z = v.pos.z;
+  }
   if (city) city.updatePedestrians(dt, vehicles, active ? null : player);
   if (city && city.update) city.update(dt);
   if (city && city.driveWays) {

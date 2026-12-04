@@ -313,6 +313,8 @@ function grassLawn(isl, tower) {
       mat.side = THREE.DoubleSide;
       mat.alphaTest = 0.5;
       mat.transparent = false;
+      mat.color.setRGB(1.5, 1.7, 1.2);   // the blade texture is very dark next to the lawn
+      mat.roughness = 1; mat.metalness = 0;
       const mesh = new THREE.InstancedMesh(geo, mat, spots[i].length);
       spots[i].forEach(([x, y, z, yaw, size], j) => mesh.setMatrixAt(j, m4.compose(pos.set(x, y - 0.03, z), q.setFromAxisAngle(up, yaw), sc.set(size, 0.8 + size * 0.4, size))));
       mesh.receiveShadow = true;

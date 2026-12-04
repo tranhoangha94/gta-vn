@@ -308,68 +308,58 @@ export function buildRealTrees(trees, willows, seed = 11) {
     }
     return meshes;
   };
-  const ordinary = [], giants = [];
+  const procTrees = [];
   templates.forEach((tpl, i) => {
     const ms = place(buckets[i], [tpl.bark, tpl.leaves], [barkMat, leafMat]);
-    if (i < 3 && ms) ordinary.push(...ms);
-    if (i === 4 && ms) giants.push(...ms);
+    if (ms) procTrees.push(...ms);
   });
-  // a dozen of the century-old giants become the modelled banyan (cây đa) with its hanging aerial roots
-  // ("Chinese Banyan (Ficus Microcarpa)" by Valery.Li, CC BY 4.0): 44k triangles each, so only a few
-  const giantList = buckets[4];
-  loadGLB('banyan.glb').then((gltf) => {
-    if (!gltf || !giantList.length) return;
-    const parts = [];
-    gltf.scene.traverse((c) => { if (c.isMesh) parts.push(c); });
-    // the giants nearest the lake's islets, at least 25 m apart
+  // trunks people and cars bump into (the canopies are left passable)
+  const trunks = [];
+  buckets.forEach((list, k) => { for (const t of list) trunks.push({ x: t.x, z: t.z, r: k >= 4 ? 1.1 : k === 3 ? 0.5 : 0.4 }); });
+  for (const w of willows) trunks.push({ x: w.x, z: w.z, r: 0.35 });
+  group.userData.trunks = trunks;
+
+  // every broadleaf tree becomes a modelled one once both files have loaded; the procedural ones stay if either fails:
+  //  - ordinary shade trees: the two tropical trees ("Low-Poly And Realistic Trees For Tropical Areas"
+  //    by Chenuka Wijesundara, CC BY 4.0), 10-16 m
+  //  - century-old giants: banyans ("Chinese Banyan (Ficus Microcarpa)" by Valery.Li, CC BY 4.0) grown to 23-29 m;
+  //    44k triangles each, so the 30 nearest the lake's islets; the other giants are the big tropical tree at 17-21 m
+  //  - leaning lộc vừng by the water: the big tropical tree at 12-14 m, turned to lean over the water
+  Promise.all([loadGLB('trees.glb'), loadGLB('banyan.glb')]).then(([tg, bg]) => {
+    if (!tg || !bg) return;
+    const kinds = ['treeA', 'treeB'].map((n) => {
+      const parts = [];
+      tg.scene.getObjectByName(n)?.traverse((c) => { if (c.isMesh) parts.push(c); });
+      return parts;
+    });
+    const banyan = [];
+    bg.scene.traverse((c) => { if (c.isMesh) banyan.push(c); });
+    if (kinds.some((k) => !k.length) || !banyan.length) return;
+
+    const old = [...buckets[4], ...buckets[5]];
     const isl = trees.filter((t) => t.island);
     const cx = isl.length ? isl.reduce((a, t) => a + t.x, 0) / isl.length : 0;
     const cz = isl.length ? isl.reduce((a, t) => a + t.z, 0) / isl.length : 0;
-    const order = giantList.map((t, k) => k).sort((a, b) =>
-      Math.hypot(giantList[a].x - cx, giantList[a].z - cz) - Math.hypot(giantList[b].x - cx, giantList[b].z - cz));
-    const picked = [];
-    for (const k of order) {
-      if (picked.length >= 12) break;
-      if (picked.every((j) => Math.hypot(giantList[j].x - giantList[k].x, giantList[j].z - giantList[k].z) > 25)) picked.push(k);
+    const order = old.slice().sort((a, b) => Math.hypot(a.x - cx, a.z - cz) - Math.hypot(b.x - cx, b.z - cz));
+    const banyanList = [], bigList = [];
+    for (const t of order) {
+      if (banyanList.length < 30 && banyanList.every((u) => Math.hypot(u.x - t.x, u.z - t.z) > 20)) banyanList.push(t);
+      else bigList.push(t);
     }
-    const meshes = parts.map((c) => new THREE.InstancedMesh(c.geometry, c.material, picked.length));
-    const hide = new THREE.Matrix4().makeScale(0, 0, 0);
-    picked.forEach((k, j) => {
-      const t = giantList[k];
-      s = (Math.floor(Math.abs(t.x * 31.7 + t.z * 57.3)) % 100000) + 7;
-      const scale = 0.85 + rnd() * 0.3;   // the model is 20 m tall and 18 m across
-      mtx.compose(p.set(t.x, t.y || 0, t.z), q.setFromAxisAngle(up, rnd() * Math.PI * 2), sc.set(scale, scale, scale));
-      for (const m of meshes) m.setMatrixAt(j, mtx);
-      for (const g of giants) g.setMatrixAt(k, hide);
-    });
-    for (const g of giants) g.instanceMatrix.needsUpdate = true;
-    for (const m of meshes) {
-      m.castShadow = true; m.receiveShadow = true; m.userData.noCollide = true;
-      m.computeBoundingSphere();
-      group.add(m);
-    }
-  });
-  // the ordinary shade trees become the two modelled tropical trees
-  // ("Low-Poly And Realistic Trees For Tropical Areas" by Chenuka Wijesundara, CC BY 4.0) once loaded;
-  // the century-old giants, leaning lộc vừng and willows stay procedural
-  loadGLB('trees.glb').then((gltf) => {
-    if (!gltf) return;
-    const kinds = ['treeA', 'treeB'].map((n) => {
-      const parts = [];
-      gltf.scene.getObjectByName(n)?.traverse((c) => { if (c.isMesh) parts.push(c); });
-      return parts;
-    });
-    if (kinds.some((k) => !k.length)) return;
-    const lists = [[], []];
-    for (let i = 0; i < 3; i++) for (const t of buckets[i]) lists[(Math.floor(Math.abs(t.x * 13.3 + t.z * 7.1)) % 3) ? 0 : 1].push(t);
-    lists.forEach((list, k) => {
+    const lists = { treeA: [], treeB: [] };
+    for (let i = 0; i < 3; i++) for (const t of buckets[i]) lists[(Math.floor(Math.abs(t.x * 13.3 + t.z * 7.1)) % 3) ? 'treeA' : 'treeB'].push([t, 'street']);
+    for (const t of bigList) lists.treeA.push([t, 'big']);
+    for (const t of buckets[3]) lists.treeA.push([t, 'lean']);
+
+    const instance = (parts, list, scaleOf) => {
       if (!list.length) return;
-      const meshes = kinds[k].map((c) => new THREE.InstancedMesh(c.geometry, c.material, list.length));
-      list.forEach((t, j) => {
+      const meshes = parts.map((c) => new THREE.InstancedMesh(c.geometry, c.material, list.length));
+      list.forEach((item, j) => {
+        const t = item[0] || item;
         s = (Math.floor(Math.abs(t.x * 31.7 + t.z * 57.3)) % 100000) + 7;
-        // treeA is 8.5 m, treeB 5.5 m in the file: grow them to the 10-16 m street trees of Hà Nội
-        const scale = (k === 0 ? 1.25 : 1.75) * (0.85 + rnd() * 0.4);
-        mtx.compose(p.set(t.x, t.y || 0, t.z), q.setFromAxisAngle(up, rnd() * Math.PI * 2), sc.set(scale, scale * (0.9 + rnd() * 0.2), scale));
+        const scale = scaleOf(item);
+        const yaw = t.lean !== undefined ? t.lean + (rnd() - 0.5) * 0.5 : rnd() * Math.PI * 2;
+        mtx.compose(p.set(t.x, t.y || 0, t.z), q.setFromAxisAngle(up, yaw), sc.set(scale, scale * (0.9 + rnd() * 0.2), scale));
         for (const m of meshes) m.setMatrixAt(j, mtx);
       });
       for (const m of meshes) {
@@ -377,13 +367,52 @@ export function buildRealTrees(trees, willows, seed = 11) {
         m.computeBoundingSphere();
         group.add(m);
       }
-    });
-    for (const m of ordinary) m.visible = false;
+    };
+    // treeA is 8.5 m tall in the file, treeB 5.5 m, the banyan 20 m
+    instance(kinds[0], lists.treeA, ([, kind]) => (kind === 'big' ? 2.0 : kind === 'lean' ? 1.45 : 1.25) * (0.88 + rnd() * 0.3));
+    instance(kinds[1], lists.treeB, () => 1.75 * (0.85 + rnd() * 0.4));
+    instance(banyan, banyanList, () => 1.15 + rnd() * 0.3);
+    for (const m of procTrees) m.visible = false;
   });
   const wt = [willowTemplate(505), willowTemplate(606)];
   const wb = [[], []];
   willows.forEach((w, i) => wb[i % 2].push(w));
-  wt.forEach((tpl, i) => place(wb[i], [tpl.bark, tpl.leaves, tpl.strands], [barkMat, willowCrownMat, willowMat]));
+  const procWillows = [];
+  wt.forEach((tpl, i) => {
+    const ms = place(wb[i], [tpl.bark, tpl.leaves, tpl.strands], [barkMat, willowCrownMat, willowMat]);
+    if (ms) procWillows.push(...ms);
+  });
+  // the shore willows become the two modelled weeping willows once loaded
+  // ("Willow" by evolveduk and "Willow Tree" by vervoortward, both CC BY 4.0, modified)
+  loadGLB('willows.glb').then((gltf) => {
+    if (!gltf) return;
+    gltf.scene.updateMatrixWorld(true);
+    const kinds = ['willowA', 'willowB'].map((n) => {
+      const parts = [];
+      gltf.scene.getObjectByName(n)?.traverse((c) => { if (c.isMesh) parts.push(c); });
+      return parts;
+    });
+    if (kinds.some((k) => !k.length)) return;
+    const wm = new THREE.Matrix4();
+    wb.forEach((list, k) => {
+      if (!list.length) return;
+      const meshes = kinds[k].map((c) => new THREE.InstancedMesh(c.geometry, c.material, list.length));
+      list.forEach((t, j) => {
+        s = (Math.floor(Math.abs(t.x * 31.7 + t.z * 57.3)) % 100000) + 7;
+        // willowA is 7.5 m tall and upright, willowB 4.2 m with its crown hanging out towards +Z (the water)
+        const scale = (k === 0 ? 1.25 : 2.3) * (0.85 + rnd() * 0.3);
+        const yaw = t.lean !== undefined ? t.lean + (rnd() - 0.5) * 0.5 : rnd() * Math.PI * 2;
+        mtx.compose(p.set(t.x, t.y || 0, t.z), q.setFromAxisAngle(up, yaw), sc.set(scale, scale * (0.9 + rnd() * 0.2), scale));
+        meshes.forEach((m, i) => m.setMatrixAt(j, wm.multiplyMatrices(mtx, kinds[k][i].matrixWorld)));
+      });
+      for (const m of meshes) {
+        m.castShadow = true; m.receiveShadow = true; m.userData.noCollide = true;
+        m.computeBoundingSphere();
+        group.add(m);
+      }
+    });
+    for (const m of procWillows) m.visible = false;
+  });
   return group;
 }
 

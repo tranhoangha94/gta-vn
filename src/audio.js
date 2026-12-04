@@ -3,6 +3,12 @@ export class GameAudio {
   constructor() {
     this.ctx = null;
     this.muted = false;
+    this.volume = 0.6;
+  }
+
+  setVolume(v) {
+    this.volume = v;
+    if (this.master && !this.muted) this.master.gain.value = v;
   }
 
   start() {
@@ -10,7 +16,7 @@ export class GameAudio {
     const ctx = new (window.AudioContext || window.webkitAudioContext)();
     this.ctx = ctx;
     this.master = ctx.createGain();
-    this.master.gain.value = 0.6;
+    this.master.gain.value = this.muted ? 0 : this.volume;
     this.master.connect(ctx.destination);
 
     // engine: two detuned saws + square sub through a low-pass
@@ -77,7 +83,7 @@ export class GameAudio {
 
   setMuted(m) {
     this.muted = m;
-    if (this.master) this.master.gain.value = m ? 0 : 0.6;
+    if (this.master) this.master.gain.value = m ? 0 : this.volume;
   }
 
   // rpm01: 0..1 within current gear, load: throttle 0..1

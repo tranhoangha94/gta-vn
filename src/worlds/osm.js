@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildBVH } from '../physics.js';
 import { createHuman } from '../models.js';
+import { loadCrowd, createCrowdPerson } from '../crowd.js';
 import { buildLandmarks } from './landmarks.js';
 import { weathered } from './weathering.js';
 import { buildRealTrees, buildLakeWater, buildIslet, buildReeds, buildShoreEdge, stoneWallTexture, grassTexture, windUniform } from './nature.js';
@@ -277,6 +278,7 @@ const ROAD_W = {
   motorway: 14, trunk: 13, primary: 12, secondary: 10, tertiary: 8.5, primary_link: 7, secondary_link: 6.5, tertiary_link: 6,
   residential: 6.5, unclassified: 6, living_street: 5, service: 4, pedestrian: 5, footway: 2.6, path: 2, cycleway: 2.2, steps: 2.4, track: 3,
 };
+const _pp = new THREE.Vector3();
 const DRIVE = new Set(['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'primary_link', 'secondary_link', 'tertiary_link', 'residential', 'unclassified', 'living_street', 'service']);
 const WALK = new Set(['footway', 'pedestrian', 'path', 'living_street']);
 
@@ -715,6 +717,13 @@ export class OSMCity {
     this.willows = this.willows.filter((p) => roadClear(p.x, p.z));
     const treeGroup = buildRealTrees(this.treePts, this.willows);
     group.add(treeGroup);
+    // tree trunks in a 16 m grid, for bumping people and cars off them
+    this.trunkGrid = new Map();
+    for (const t of treeGroup.userData.trunks) {
+      const k = `${Math.floor(t.x / 16)},${Math.floor(t.z / 16)}`;
+      if (!this.trunkGrid.has(k)) this.trunkGrid.set(k, []);
+      this.trunkGrid.get(k).push(t);
+    }
 
     // ---- street lamps along major roads ----
     const lampPts = [];
@@ -809,57 +818,150 @@ export class OSMCity {
     this.minimap = { canvas: c, minX, minZ, w: maxX - minX, h: maxZ - minZ };
   }
 
+  // Push a circle (x, z, radius) out of nearby tree trunks; returns the push or null.
+  pushOutOfTrunks(pos, radius) {
+    if (!this.trunkGrid) return null;
+    const gx = Math.floor(pos.x / 16), gz = Math.floor(pos.z / 16);
+    let hit = null;
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+      const cell = this.trunkGrid.get(`${gx + i},${gz + j}`);
+      if (!cell) continue;
+      for (const t of cell) {
+        const dx = pos.x - t.x, dz = pos.z - t.z, d = Math.hypot(dx, dz), m = t.r + radius;
+        if (d >= m || d < 1e-4) continue;
+        pos.x = t.x + dx / d * m; pos.z = t.z + dz / d * m;
+        hit = { nx: dx / d, nz: dz / d };
+      }
+    }
+    return hit;
+  }
+
   // ---------------- pedestrians ----------------
   spawnPedestrians(n, near) {
     for (let k = 0; k < n; k++) {
       const human = createHuman();
+      human.root.rotation.order = 'YXZ';
+      human.root.visible = false;
       this.scene.add(human.root);
-      const ped = { human, pos: new THREE.Vector3(), yaw: 0, down: 0, speed: 1 + rnd() * 0.6, side: 0 };
+      const ped = { human, pos: new THREE.Vector3(), offPos: new THREE.Vector3(), shove: new THREE.Vector3(), yaw: 0, speed: 1 + rnd() * 0.6, side: 0, fall: null };
       this.placePed(ped, near, 10, 160);
       this.pedestrians.push(ped);
     }
+    // swap the blocky figures for the scanned people once they have loaded
+    loadCrowd().then((models) => {
+      if (!models.length || this.disposed) return;
+      this.pedestrians.forEach((ped, k) => {
+        const person = createCrowdPerson(models[k % models.length]);
+        person.root.rotation.order = 'YXZ';
+        person.root.position.copy(ped.human.root.position);
+        person.root.rotation.copy(ped.human.root.rotation);
+        person.root.visible = ped.human.root.visible;
+        person.animate(0, ped.speed);   // into the walk pose straight away, never the T-pose
+        this.scene.remove(ped.human.root);
+        this.scene.add(person.root);
+        ped.human = person;
+      });
+    });
   }
 
   placePed(ped, near, rMin, rMax) {
     const pool = this.walkWays;
+    ped.w = null;
+    ped.human.root.visible = false;
     if (!pool.length) return;
-    for (let tries = 0; tries < 40; tries++) {
+    for (let tries = 0; tries < 80; tries++) {
       const w = pool[Math.floor(rnd() * pool.length)];
       const i = 1 + Math.floor(rnd() * (w.pts.length - 1));
       const p = w.pts[i];
       const d = Math.hypot(p.x - near.x, p.z - near.z);
       if (d < rMin || d > rMax) continue;
+      // not on top of someone else
+      if (this.pedestrians.some((o) => o !== ped && o.w && Math.hypot(o.offPos.x - p.x, o.offPos.z - p.z) < 3)) continue;
       ped.w = w; ped.i = i; ped.dir = rnd() < 0.5 ? 1 : -1;
       if (ped.dir === -1) ped.i = i - 1;
       const isRoad = DRIVE.has(w.hw);
       ped.side = isRoad ? (w.width / 2 + 1.3) * (rnd() < 0.5 ? 1 : -1) : (rnd() - 0.5) * Math.max(0, w.width - 1.2);
       const prev = w.pts[Math.min(w.pts.length - 1, Math.max(0, ped.i - ped.dir))];
       ped.pos.set(prev.x, this.baseY, prev.z);
-      ped.offPos = ped.pos.clone();
-      ped.down = 0;
-      ped.human.root.rotation.x = 0;
+      ped.offPos.copy(ped.pos);
+      ped.shove.set(0, 0, 0);
+      ped.fall = null;
+      const root = ped.human.root;
+      root.rotation.set(0, 0, 0);
+      root.position.copy(ped.offPos);
+      root.visible = true;
       return;
     }
   }
 
+  // knocked down by a car: thrown along the car's path, tumbling, then rolling to a stop on the road
+  hitPed(ped, car) {
+    const v = car.vel, sp = Math.hypot(v.x, v.z);
+    const ax = ped.offPos.x - car.pos.x, az = ped.offPos.z - car.pos.z, ad = Math.hypot(ax, az) || 1;
+    const vx = v.x * 0.85 + ax / ad * sp * 0.25, vz = v.z * 0.85 + az / ad * sp * 0.25;
+    ped.fall = {
+      p: ped.offPos.clone(), vx, vy: 2.2 + sp * 0.14, vz,
+      heading: Math.atan2(vx, vz), angle: 0, spin: 6 + sp * 0.45, roll: (Math.random() - 0.5) * 2, t: 0,
+    };
+    car.vel.multiplyScalar(0.88);
+  }
+
+  updateFall(ped, dt) {
+    const f = ped.fall, root = ped.human.root;
+    f.t += dt;
+    const g = this.collision.groundAt(f.p.x, f.p.y + 2, f.p.z, 10);
+    const gy = g ? g.y : this.baseY;
+    f.vy -= 9.81 * dt;
+    f.p.x += f.vx * dt; f.p.y += f.vy * dt; f.p.z += f.vz * dt;
+    if (this.pushOutOfTrunks(f.p, 0.3)) { f.vx *= -0.3; f.vz *= -0.3; }
+    const flat = Math.hypot(f.vx, f.vz);
+    if (f.p.y <= gy) {
+      f.p.y = gy;
+      if (f.vy < -2) f.vy = -f.vy * 0.3; else f.vy = 0;
+      const k = Math.max(0, 1 - dt * 2.2);   // scraping along the asphalt
+      f.vx *= k; f.vz *= k;
+      // rolling over and over while sliding, then settling flat on the back or the front
+      if (flat > 1.2) f.angle += (flat / 0.45) * dt;
+      else {
+        const rest = Math.round((f.angle - Math.PI / 2) / Math.PI) * Math.PI + Math.PI / 2;
+        f.angle += (rest - f.angle) * Math.min(1, dt * 5);
+      }
+    } else f.angle += f.spin * dt;
+    f.roll *= Math.max(0, 1 - dt * 1.5);
+    root.position.set(f.p.x, f.p.y + 0.18 * Math.abs(Math.sin(f.angle)), f.p.z);
+    root.rotation.set(-f.angle, f.heading, f.roll);
+    // lie there a while, then the body is cleared away and someone else walks on elsewhere
+    if (f.t > 9) ped.respawn = true;
+  }
+
   updatePedestrians(dt, cars, player) {
     const focus = player && player.root.visible ? player.pos : (cars.find((c) => c.driven)?.pos || player?.pos);
-    for (const ped of this.pedestrians) {
+    const peds = this.pedestrians;
+    for (const ped of peds) {
       const root = ped.human.root;
-      if (!ped.w) continue;
-      if (focus && Math.hypot(ped.pos.x - focus.x, ped.pos.z - focus.z) > 220) { this.placePed(ped, focus, 60, 180); continue; }
-      if (ped.down > 0) {
-        ped.down -= dt;
-        root.rotation.x += (-Math.PI / 2 - root.rotation.x) * Math.min(1, dt * 8);
-        root.position.y += (0.15 - root.position.y) * Math.min(1, dt * 8);
-        if (ped.down <= 0) root.rotation.x = 0;
+      if (!ped.w || ped.respawn) {
+        ped.respawn = false;
+        if (focus) this.placePed(ped, focus, ped.w ? 70 : 10, 180);
         continue;
       }
+      if (ped.fall) { this.updateFall(ped, dt); continue; }
+      if (focus && Math.hypot(ped.pos.x - focus.x, ped.pos.z - focus.z) > 220) { this.placePed(ped, focus, 60, 180); continue; }
+      let blocked = false;
       for (const c of cars) {
-        const d = Math.hypot(ped.offPos.x - c.pos.x, ped.offPos.z - c.pos.z);
-        if (d < 1.2 + c.spec.length * 0.35 && c.vel.length() > 4 && Math.abs(c.pos.y - ped.offPos.y) < 2) { ped.down = 4; c.vel.multiplyScalar(0.85); break; }
+        const dx = ped.offPos.x - c.pos.x, dz = ped.offPos.z - c.pos.z;
+        if (Math.abs(c.pos.y - ped.offPos.y) > 2) continue;
+        // inside the car's footprint (a rectangle along its heading)?
+        const s = Math.sin(c.yaw), co = Math.cos(c.yaw);
+        const along = dx * s + dz * co, across = dx * co - dz * s;
+        const hl = c.spec.length / 2 + 0.3, hw = c.spec.width / 2 + 0.3;
+        if (Math.abs(along) > hl || Math.abs(across) > hw) continue;
+        if (c.vel.length() > 4) { this.hitPed(ped, c); break; }
+        // a slow car just nudges people out of the way
+        const out = hw - Math.abs(across);
+        ped.shove.x += co * Math.sign(across || 1) * out; ped.shove.z -= s * Math.sign(across || 1) * out;
+        blocked = true;
       }
-      if (ped.down > 0) continue;
+      if (ped.fall) continue;
       const w = ped.w;
       const tgt = w.pts[ped.i];
       const dx = tgt.x - ped.pos.x, dz = tgt.z - ped.pos.z;
@@ -869,20 +971,53 @@ export class OSMCity {
         if (ped.i < 0 || ped.i >= w.pts.length) { ped.dir = -ped.dir; ped.i += ped.dir * 2; ped.i = Math.max(0, Math.min(w.pts.length - 1, ped.i)); }
         continue;
       }
-      const step = Math.min(d, ped.speed * dt);
+      const step = Math.min(d, ped.speed * dt * (blocked ? 0.3 : 1));
       ped.pos.x += dx / d * step;
       ped.pos.z += dz / d * step;
-      // offset sideways (sidewalk / spread across path)
+      // offset sideways (sidewalk / spread across path), plus whatever pushed them aside lately
       const nx = -dz / d, nz = dx / d;
-      const ox = ped.pos.x + nx * ped.side * ped.dir, oz = ped.pos.z + nz * ped.side * ped.dir;
-      const gy = this.collision.groundAt(ox, this.baseY + 6, oz, 14);
+      ped.shove.multiplyScalar(Math.max(0, 1 - dt * 0.4));
+      const tmp = _pp.set(ped.pos.x + nx * ped.side * ped.dir + ped.shove.x, 0, ped.pos.z + nz * ped.side * ped.dir + ped.shove.z);
+      this.pushOutOfTrunks(tmp, 0.3);
+      const gy = this.collision.groundAt(tmp.x, this.baseY + 6, tmp.z, 14);
       const y = gy && gy.y > this.baseY - 4 && !(this.hybrid && gy.y > this.baseY + 3) ? gy.y : this.baseY;
-      ped.offPos.set(ox, y, oz);
+      ped.offPos.set(tmp.x, y, tmp.z);
       const ty = Math.atan2(dx, dz);
       let dy = ty - ped.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
       ped.yaw += dy * Math.min(1, dt * 6);
+    }
+    // people never walk through each other or through the player
+    const R = 0.32;
+    for (let i = 0; i < peds.length; i++) {
+      const a = peds[i];
+      if (!a.w || a.fall) continue;
+      for (let j = i + 1; j < peds.length; j++) {
+        const b = peds[j];
+        if (!b.w || b.fall) continue;
+        const dx = b.offPos.x - a.offPos.x, dz = b.offPos.z - a.offPos.z;
+        if (Math.abs(dx) > 2 * R || Math.abs(dz) > 2 * R) continue;
+        const d = Math.hypot(dx, dz) || 0.01;
+        if (d >= 2 * R) continue;
+        const k = (2 * R - d) / d * 0.5;
+        a.offPos.x -= dx * k; a.offPos.z -= dz * k; a.shove.x -= dx * k; a.shove.z -= dz * k;
+        b.offPos.x += dx * k; b.offPos.z += dz * k; b.shove.x += dx * k; b.shove.z += dz * k;
+      }
+      if (player && player.root.visible) {
+        const dx = a.offPos.x - player.pos.x, dz = a.offPos.z - player.pos.z;
+        const d = Math.hypot(dx, dz) || 0.01, m = R + player.radius;
+        if (d < m && Math.abs(a.offPos.y - player.pos.y) < 1.5) {
+          const k = (m - d) / d * 0.5;
+          a.offPos.x += dx * k; a.offPos.z += dz * k; a.shove.x += dx * k; a.shove.z += dz * k;
+          player.pos.x -= dx * k; player.pos.z -= dz * k;
+          player.root.position.copy(player.pos);
+        }
+      }
+    }
+    for (const ped of peds) {
+      if (!ped.w || ped.fall) continue;
+      const root = ped.human.root;
       root.position.copy(ped.offPos);
-      root.rotation.y = ped.yaw;
+      root.rotation.set(0, ped.yaw, 0);
       ped.human.animate(dt, ped.speed);
     }
   }
