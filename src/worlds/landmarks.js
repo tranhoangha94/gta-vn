@@ -141,6 +141,8 @@ export function buildLandmarks(city) {
       st.position.set(sp.center.x, 0.12, sp.center.z);
       st.rotation.y = Math.PI / 2;   // faces west, across Đinh Tiên Hoàng to the lake (world +X is west)
       colliders.add(st);
+    } else if (sp.kind === 'thuyTa') {
+      colliders.add(buildThuyTa(city, sp.pts));
     } else if (sp.kind === 'temple' && /Ngọc Sơn/i.test(sp.name || '')) {
       const ns = buildNgocSon(city, o);
       colliders.add(ns.solid);
@@ -247,7 +249,28 @@ export function buildLandmarks(city) {
       const land = ends.find((p) => !city.isWater(p.x + 0.5, p.z + 0.5) && !islandAt(city, p)) || ends[0];
       const other = land === ends[0] ? pts[1] : pts[pts.length - 2];
       const dx = land.x - other.x, dz = land.z - other.z, dl = Math.hypot(dx, dz) || 1;
-      const bx = land.x + dx / dl * 14, bz = land.z + dz / dl * 14;
+      // Tháp Bút stands where OSM maps it (else 14 m inland of the bridge)
+      const penSp = city.special.find((sp) => sp.kind === 'penTower');
+      const penC = penSp && penSp.pts.reduce((a, p) => ({ x: a.x + p.x / penSp.pts.length, z: a.z + p.z / penSp.pts.length }), { x: 0, z: 0 });
+      const usePen = penC && Math.hypot(penC.x - land.x, penC.z - land.z) < 45;
+      const bx = usePen ? penC.x : land.x + dx / dl * 14, bz = usePen ? penC.z : land.z + dz / dl * 14;
+      const ox = dx / dl, oz = dz / dl, outYaw = Math.atan2(ox, oz);
+      // Đài Nghiên: the gate with the stone ink-slab on top, where the bridge leaves the shore
+      const dn = buildDaiNghien();
+      dn.position.set(land.x + ox * 2.2, 0.2, land.z + oz * 2.2);
+      dn.rotation.y = outYaw;
+      colliders.add(dn);
+      // Cổng Ngọc Sơn: the outer gate on the pavement, beyond Tháp Bút, just short of the street
+      let gd = 9;
+      for (let d = 3; d < 24; d += 0.5) {
+        const x = bx + ox * d, z = bz + oz * d;
+        if (city.driveWays.some((w) => w.pts.some((p, i) => i > 0 && segDist(x, z, w.pts[i - 1], p) < w.width / 2 + 2.2))) { gd = Math.max(4, d - 1.5); break; }
+        gd = d;
+      }
+      const cg = buildNgocSonGate();
+      cg.position.set(bx + ox * gd, 0, bz + oz * gd);
+      cg.rotation.y = outYaw;
+      colliders.add(cg);
       const stone = new THREE.MeshStandardMaterial({ map: plasterTex('#9d978a', true), roughness: 1 });
       const pen = new THREE.Group();
       const mound = new THREE.Mesh(new THREE.DodecahedronGeometry(2.6, 1), stone);
@@ -514,6 +537,210 @@ function flagTexture() {
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
+}
+
+function segDist(x, z, a, b) {
+  const vx = b.x - a.x, vz = b.z - a.z, L = vx * vx + vz * vz || 1;
+  const t = Math.max(0, Math.min(1, ((x - a.x) * vx + (z - a.z) * vz) / L));
+  return Math.hypot(x - a.x - vx * t, z - a.z - vz * t);
+}
+
+function gateMats() {
+  return {
+    roof: new THREE.MeshStandardMaterial({ map: orangeTileTex(), roughness: 0.62, side: THREE.DoubleSide }),
+    ridge: new THREE.MeshStandardMaterial({ color: 0xb4482a, roughness: 0.7 }),
+    wall: new THREE.MeshStandardMaterial({ map: plasterTex('#eadcb8', true), roughness: 0.92 }),
+    stone: new THREE.MeshStandardMaterial({ map: plasterTex('#9d978a', true), roughness: 1 }),
+    red: new THREE.MeshStandardMaterial({ color: 0xb8261c, roughness: 0.5 }),
+    dark: new THREE.MeshStandardMaterial({ color: 0x2a1c16, roughness: 1 }),
+  };
+}
+
+// Đài Nghiên: a plastered gateway across the path, carrying the ink-slab (a split peach of stone on three frogs)
+function buildDaiNghien() {
+  const m = gateMats();
+  const g = new THREE.Group();
+  const open = 3.1, pw = 1.1, d = 1.6;
+  for (const sx of [1, -1]) {
+    const pier = new THREE.Mesh(new THREE.BoxGeometry(pw, 6, d), m.wall);
+    pier.position.set(sx * (open / 2 + pw / 2), 0, 0);
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(pw + 0.2, 0.2, d + 0.2), m.stone);
+    cap.position.set(sx * (open / 2 + pw / 2), 3.1, 0);
+    g.add(pier, cap);
+  }
+  const lintel = new THREE.Mesh(new THREE.BoxGeometry(open + 2 * pw + 0.2, 0.7, d + 0.2), m.wall);
+  lintel.position.y = 3.35;
+  const plaque = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.45, 0.06), m.red);
+  plaque.position.set(0, 3.35, d / 2 + 0.13);
+  const plaque2 = plaque.clone(); plaque2.position.z = -plaque.position.z;
+  const r = roofTier(open / 2 + pw + 0.5, d / 2 + 0.6, 0.9, 0.5, m);
+  r.position.y = 3.7;
+  g.add(lintel, plaque, plaque2, r);
+  // the ink slab on its three frogs
+  for (let i = 0; i < 3; i++) {
+    const a = i * Math.PI * 2 / 3;
+    const frog = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 6), m.stone);
+    frog.scale.set(1, 0.6, 1.2);
+    frog.position.set(Math.cos(a) * 0.35, 4.85, Math.sin(a) * 0.35);
+    g.add(frog);
+  }
+  const slab = new THREE.Mesh(new THREE.SphereGeometry(0.62, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), m.stone);
+  slab.scale.set(1, 0.5, 0.8);
+  slab.position.y = 4.95;
+  g.add(slab);
+  g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  return g;
+}
+
+// Cổng Ngọc Sơn: the outer gate on Đinh Tiên Hoàng: two tall trụ biểu pillars with lantern tops,
+// a roofed central gateway and low walls joining them
+function buildNgocSonGate() {
+  const m = gateMats();
+  const g = new THREE.Group();
+  const open = 3.4, pw = 1.0, d = 1.8;
+  for (const sx of [1, -1]) {
+    const pier = new THREE.Mesh(new THREE.BoxGeometry(pw, 6.6, d), m.wall);
+    pier.position.set(sx * (open / 2 + pw / 2), 0.3, 0);
+    g.add(pier);
+    // tall pillar, stepped capital, lantern box and a small bird/lotus finial
+    const px = sx * (open / 2 + pw + 3.0);
+    const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.75, 6.8, 0.75), m.wall);
+    shaft.position.set(px, 3.4 - 0.5, 0);
+    const lantern = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.9, 1.0), m.wall);
+    lantern.position.set(px, 6.9, 0);
+    const lcap = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.18, 1.2), m.stone);
+    lcap.position.set(px, 7.45, 0);
+    const fin = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.7, 8), m.stone);
+    fin.position.set(px, 7.9, 0);
+    for (const sz of [1, -1]) {
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.28, 4.2, 0.04), m.red);
+      strip.position.set(px, 3.3, sz * 0.39);
+      g.add(strip);
+    }
+    // low wall from pillar to gateway pier
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(3.0, 2.2, 0.5), m.wall);
+    wall.position.set(sx * (open / 2 + pw + 1.5), 0.9, 0);
+    const wcap = new THREE.Mesh(new THREE.BoxGeometry(3.1, 0.15, 0.7), m.stone);
+    wcap.position.set(sx * (open / 2 + pw + 1.5), 2.05, 0);
+    g.add(shaft, lantern, lcap, fin, wall, wcap);
+  }
+  const lintel = new THREE.Mesh(new THREE.BoxGeometry(open + 2 * pw + 0.2, 1.0, d + 0.2), m.wall);
+  lintel.position.y = 3.9;
+  const sign = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.55, 0.06), m.red);
+  sign.position.set(0, 3.9, d / 2 + 0.14);
+  const sign2 = sign.clone(); sign2.position.z = -sign.position.z;
+  const r1 = roofTier(open / 2 + pw + 0.7, d / 2 + 0.8, 1.0, 0.55, m);
+  r1.position.y = 4.4;
+  const up = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.0, 1.2), m.wall);
+  up.position.y = 5.6;
+  const r2 = roofTier(1.8, 1.0, 0.9, 0.55, m);
+  r2.position.y = 6.1;
+  g.add(lintel, sign, sign2, r1, up, r2);
+  g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  return g;
+}
+
+// Nhà hàng Thủy Tạ: two-storey yellow lakeside pavilion on its OSM footprint, a tiled roof, and a
+// terrace on posts out over the water with a white balustrade and café parasols
+function buildThuyTa(city, pts) {
+  const g = new THREE.Group();
+  const wallTex = (() => {
+    const c = document.createElement('canvas');
+    c.width = 256; c.height = 256;
+    const x = c.getContext('2d');
+    x.fillStyle = '#efcf7a'; x.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 4000; i++) { const v = Math.random() * 255; x.fillStyle = `rgba(${v},${v},${v},0.05)`; x.fillRect(Math.random() * 256, Math.random() * 256, 2, 2); }
+    // one floor per half texture: arched French windows with white frames and green shutters
+    for (const y0 of [0, 128]) {
+      x.fillStyle = '#f6f0e2'; x.fillRect(0, y0 + 118, 256, 10);
+      for (let i = 0; i < 4; i++) {
+        const cx = 32 + i * 64;
+        x.fillStyle = '#f8f4ea';
+        x.beginPath(); x.moveTo(cx - 20, y0 + 110); x.lineTo(cx - 20, y0 + 44); x.arc(cx, y0 + 44, 20, Math.PI, 0); x.lineTo(cx + 20, y0 + 110); x.fill();
+        x.fillStyle = '#2d3b3a';
+        x.beginPath(); x.moveTo(cx - 15, y0 + 108); x.lineTo(cx - 15, y0 + 46); x.arc(cx, y0 + 46, 15, Math.PI, 0); x.lineTo(cx + 15, y0 + 108); x.fill();
+        x.fillStyle = '#5f8a6a'; x.fillRect(cx - 30, y0 + 50, 8, 58); x.fillRect(cx + 22, y0 + 50, 8, 58);
+      }
+    }
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.anisotropy = 4;
+    return t;
+  })();
+  const H = 7.4;
+  // walls: one quad per footprint edge, u in metres so the windows keep their size
+  const pos = [], uv = [];
+  let run = 0;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i], b = pts[i + 1], L = Math.hypot(b.x - a.x, b.z - a.z);
+    if (L < 0.05) continue;
+    const u0 = run / 5, u1 = (run + L) / 5;
+    run += L;
+    pos.push(a.x, 0, a.z, b.x, 0, b.z, b.x, H, b.z, a.x, 0, a.z, b.x, H, b.z, a.x, H, a.z);
+    uv.push(u0, 0, u1, 0, u1, 1, u0, 0, u1, 1, u0, 1);
+  }
+  const wg = new THREE.BufferGeometry();
+  wg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  wg.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  wg.computeVertexNormals();
+  g.add(new THREE.Mesh(wg, new THREE.MeshStandardMaterial({ map: wallTex, roughness: 0.9, side: THREE.DoubleSide })));
+  // roof: flat slab with a cornice, then a low tiled hip roof over the main body
+  const shape = new THREE.Shape(pts.map((p) => new THREE.Vector2(p.x, -p.z)));
+  const slab = new THREE.ExtrudeGeometry(shape, { depth: 0.45, bevelEnabled: true, bevelSize: 0.5, bevelThickness: 0.05, bevelSegments: 1 });
+  slab.rotateX(-Math.PI / 2);
+  slab.translate(0, H, 0);
+  g.add(new THREE.Mesh(slab, new THREE.MeshStandardMaterial({ color: 0xf4ecda, roughness: 0.9 })));
+  const o = obb(pts);
+  const roofMat = new THREE.MeshStandardMaterial({ map: orangeTileTex(), color: 0xc98a6a, roughness: 0.7, side: THREE.DoubleSide });
+  const hr = new THREE.Mesh(curvedHipRoof(Math.max(o.L, o.W) / 2 - 1.5, Math.min(o.L, o.W) / 2 - 1.2, 2.2, 0.35), roofMat);
+  hr.position.set(o.x, H + 0.45, o.z);
+  hr.rotation.y = o.rot + (o.W > o.L ? Math.PI / 2 : 0);
+  g.add(hr);
+
+  // terrace on the lake side of the long axis
+  const ax = Math.cos(o.rot), az = -Math.sin(o.rot);     // long axis (local X of the obb)
+  let nx = -az, nz = ax;
+  if (!city.isWater(o.x + nx * (o.W / 2 + 4), o.z + nz * (o.W / 2 + 4))) { nx = -nx; nz = -nz; }
+  const tw = 6.5, tl = o.L * 0.85;
+  const tc = { x: o.x + nx * (o.W / 2 + tw / 2 - 0.5), z: o.z + nz * (o.W / 2 + tw / 2 - 0.5) };
+  const terrace = new THREE.Group();
+  const white = new THREE.MeshStandardMaterial({ color: 0xf2efe6, roughness: 0.8 });
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(tl, 0.3, tw), new THREE.MeshStandardMaterial({ map: plasterTex('#c9b8a0', false), roughness: 0.9 }));
+  deck.position.y = 0.05;
+  terrace.add(deck);
+  const posts = [], rail = [];
+  for (let x = -tl / 2 + 0.4; x <= tl / 2 - 0.3; x += 3) for (const z of [-tw / 2 + 0.6, tw / 2 - 0.3]) {
+    posts.push(beam(new THREE.Vector3(x, 0, z), new THREE.Vector3(x, -2.6, z), 0.4, 0.4));
+  }
+  const balus = (a, b) => {
+    const L = a.distanceTo(b), n = Math.max(2, Math.round(L / 0.35));
+    for (let i = 0; i <= n; i++) {
+      const p = a.clone().lerp(b, i / n);
+      rail.push(beam(p.clone().setY(0.2), p.clone().setY(1.0), 0.09, 0.09));
+    }
+    rail.push(beam(a.clone().setY(1.05), b.clone().setY(1.05), 0.18, 0.1));
+  };
+  const c0 = new THREE.Vector3(-tl / 2, 0, -tw / 2 + 0.2), c1 = new THREE.Vector3(-tl / 2, 0, tw / 2), c2 = new THREE.Vector3(tl / 2, 0, tw / 2), c3 = new THREE.Vector3(tl / 2, 0, -tw / 2 + 0.2);
+  balus(c0, c1); balus(c1, c2); balus(c2, c3);
+  terrace.add(new THREE.Mesh(mergeGeometries(posts), white), new THREE.Mesh(mergeGeometries(rail), white));
+  // parasols and tables
+  const canvasMat = new THREE.MeshStandardMaterial({ color: 0xf5f1e4, roughness: 0.85, side: THREE.DoubleSide });
+  const tableMat = new THREE.MeshStandardMaterial({ color: 0x6b4a32, roughness: 0.7 });
+  for (let x = -tl / 2 + 2.5; x < tl / 2 - 1.5; x += 4.2) {
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 2.5, 6), tableMat);
+    pole.position.set(x, 1.35, 0.6);
+    const shade = new THREE.Mesh(new THREE.ConeGeometry(1.5, 0.55, 8, 1, true), canvasMat);
+    shade.position.set(x, 2.55, 0.6);
+    const table = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 0.06, 12), tableMat);
+    table.position.set(x, 0.95, 0.6);
+    terrace.add(pole, shade, table);
+  }
+  terrace.position.set(tc.x, 0, tc.z);
+  terrace.rotation.y = Math.atan2(nx, nz);    // local +Z points out over the water
+  g.add(terrace);
+  g.traverse((m) => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
+  return g;
 }
 
 function buildNgocSon(city, o) {

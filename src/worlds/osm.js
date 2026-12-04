@@ -550,6 +550,12 @@ export class OSMCity {
         if (Math.abs(polyArea(pts)) < 6) continue;
         const name = t.name || '';
         if (t.building === 'monument' && /Rùa/i.test(name)) { this.special.push({ kind: 'turtleTower', pts }); continue; }
+        if (/Tháp Bút/i.test(name)) { this.special.push({ kind: 'penTower', pts }); continue; }
+        // the Ngọc Sơn shore precinct is mapped as one building=yes outline, and Đài Nghiên as a part
+        // floating at 5-6 m: both are built by hand in landmarks.js
+        if (t.landuse === 'religious') continue;
+        if (t.min_height && this.bridges.some((b) => [b.pts[0], b.pts[b.pts.length - 1]].some((q) => pts.some((p) => Math.hypot(p.x - q.x, p.z - q.z) < 8)))) continue;
+        if (t.amenity === 'restaurant' && /Thủy Tạ/i.test(name)) { this.special.push({ kind: 'thuyTa', pts, name }); continue; }
         if (t.building === 'temple' || t.building === 'shrine' || t.building === 'pagoda' || (t.amenity === 'place_of_worship' && t.religion !== 'christian')) {
           this.special.push({ kind: 'temple', pts, name }); continue;
         }

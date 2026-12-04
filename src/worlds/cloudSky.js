@@ -8,7 +8,7 @@ export function buildCloudSky(sunDir) {
     uniforms: {
       sunDir: { value: sunDir.clone().normalize() },
       time: { value: 0 },
-      cover: { value: 0.38 },
+      cover: { value: 0.42 },
       zenith: { value: new THREE.Color(0x1a5ec9) },
       horizon: { value: new THREE.Color(0xb6d3ec) },
     },
