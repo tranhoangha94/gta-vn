@@ -1,4 +1,6 @@
 // Keyboard + mouse (pointer lock) input.
+import { bindings } from './controls.js';
+
 export class Input {
   constructor(canvas) {
     this.canvas = canvas;
@@ -16,7 +18,7 @@ export class Input {
       if (e.target instanceof HTMLInputElement) return;
       if (!this.keys.has(e.code)) this.pressed.add(e.code);
       this.keys.add(e.code);
-      if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) e.preventDefault();
+      if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab', 'AltLeft', 'AltRight', 'Quote', 'Slash'].includes(e.code)) e.preventDefault();
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
     window.addEventListener('blur', () => this.keys.clear());
@@ -45,6 +47,10 @@ export class Input {
 
   down(...codes) { return codes.some((c) => this.keys.has(c)); }
   justPressed(code) { return this.pressed.has(code); }
+
+  // rebindable actions (see controls.js)
+  act(id) { return bindings[id].some((c) => c && this.keys.has(c)); }
+  actPressed(id) { return bindings[id].some((c) => c && this.pressed.has(c)); }
 
   axis(neg, pos) { return (this.down(...pos) ? 1 : 0) - (this.down(...neg) ? 1 : 0); }
 

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { CollisionWorld } from './physics.js';
 import { Input } from './input.js';
+import { ACTIONS, FIXED, bindings, bind, resetBindings, keyName, keysText } from './controls.js';
 import { Vehicle, resolveCarCollisions } from './vehicle.js';
 import { Character } from './character.js';
 import { ChaseCamera } from './camera.js';
@@ -378,6 +379,8 @@ function beginPlay() {
   hadLock = false;
   $('clickToPlay').classList.remove('hidden');
   input.requestLock();
+  toggleKeyHelp(false);
+  $('keyHint').classList.add('pulse');   // pulses until the player opens the list once
   toast(mode === 'real' ? 'Bản đồ 3D thật từ Google · F để xuống xe' : mode === 'osm' ? (active ? 'F để xuống xe / lấy xe' : 'Bạn đang đi bộ · lại gần xe máy và bấm F để lên xe') : 'Thành phố giả lập · F để xuống xe / cướp xe');
 }
 
@@ -457,11 +460,54 @@ $('settingsBtn').addEventListener('click', () => {
   $('settings').classList.remove('hidden');
 });
 $('settingsBack').addEventListener('click', () => {
+  if (capture) { capture = null; renderControls(); }
   $('settings').classList.add('hidden');
   $('pause').querySelector('.menu-card').classList.remove('hidden');
 });
 syncSettingsUI();
 applySettings();
+
+// ---------------- controls: Tab help panel, start-menu list, key binding in settings ----------------
+const kbd = (t) => `<kbd>${t}</kbd>`;
+function renderControls() {
+  const help = keysText('help')[0];
+  for (const el of document.querySelectorAll('.helpKey')) el.textContent = help;
+  $('keyHint').innerHTML = `${kbd(help)} xem phím điều khiển`;
+  const rows = ACTIONS.filter((a) => a.id !== 'help').map((a) => [keysText(a.id).map(kbd).join(' '), a.label])
+    .concat(FIXED.map((f) => [kbd(f.key), f.label]));
+  $('keyHelpList').innerHTML = rows.map(([k, l]) => `<span class="k">${k}</span><span>${l}</span>`).join('');
+  $('menuControls').innerHTML = rows.map(([k, l]) => `<div>${k} ${l}</div>`).join('');
+  $('keyBinds').innerHTML = ACTIONS.map((a) => `<div class="bindRow"><span>${a.label}</span>` +
+    bindings[a.id].map((c, i) => `<button data-id="${a.id}" data-slot="${i}">${keyName(c)}</button>`).join('') + '</div>').join('') +
+    FIXED.map((f) => `<div class="bindRow fixed"><span>${f.label}</span><span>${f.key} (cố định)</span></div>`).join('');
+}
+let keyHelpOpen = false;
+function toggleKeyHelp(open = !keyHelpOpen) {
+  keyHelpOpen = open;
+  $('keyHelp').classList.toggle('hidden', !open);
+  $('keyHint').classList.remove('pulse');
+}
+let capture = null;   // { id, slot, btn } while waiting for a key
+$('keyBinds').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-id]');
+  if (!b) return;
+  if (capture) capture.btn.classList.remove('wait');
+  capture = { id: b.dataset.id, slot: Number(b.dataset.slot), btn: b };
+  b.classList.add('wait');
+  b.textContent = 'Bấm phím…';
+  b.blur();
+});
+window.addEventListener('keydown', (e) => {
+  if (!capture) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  if (e.code === 'Escape') { /* cancel */ } else if (e.code === 'Backspace' || e.code === 'Delete') bind(capture.id, capture.slot, null);
+  else bind(capture.id, capture.slot, e.code);
+  capture = null;
+  renderControls();
+}, true);
+$('keysReset').addEventListener('click', () => { resetBindings(); capture = null; renderControls(); });
+renderControls();
 
 $('menuBtn').addEventListener('click', () => {
   resetGame();
@@ -592,30 +638,31 @@ function toggleVehicle() {
 }
 
 function update(dt) {
-  if (input.justPressed('KeyP')) { photo = !photo; document.body.classList.toggle('photo', photo); }
-  if (input.justPressed('KeyC')) chase.mode = (chase.mode + 1) % 3;
-  if (input.justPressed('KeyF')) toggleVehicle();
+  if (input.actPressed('photo')) { photo = !photo; document.body.classList.toggle('photo', photo); }
+  if (input.actPressed('camera')) chase.mode = (chase.mode + 1) % 3;
+  if (input.actPressed('enter')) toggleVehicle();
+  if (input.actPressed('help')) toggleKeyHelp();
 
   const camYaw = chase.yaw;
   if (active) {
     const v = active;
-    v.input.throttle = input.down('KeyW', 'ArrowUp') ? 1 : 0;
-    v.input.brake = input.down('KeyS', 'ArrowDown') ? 1 : 0;
-    v.input.steer = (input.down('KeyA', 'ArrowLeft') ? 1 : 0) - (input.down('KeyD', 'ArrowRight') ? 1 : 0);
-    v.input.handbrake = input.down('Space');
-    v.input.nitro = input.down('ShiftLeft', 'ShiftRight');
-    if (input.justPressed('KeyL')) v.setLights(!v.lightsOn);
-    if (input.justPressed('KeyR')) { v.resetUpright(); toast('Đã đặt lại xe'); }
-    audio.horn(input.down('KeyH'));
+    v.input.throttle = input.act('forward') ? 1 : 0;
+    v.input.brake = input.act('back') ? 1 : 0;
+    v.input.steer = (input.act('left') ? 1 : 0) - (input.act('right') ? 1 : 0);
+    v.input.handbrake = input.act('jump');
+    v.input.nitro = input.act('sprint');
+    if (input.actPressed('lights')) v.setLights(!v.lightsOn);
+    if (input.actPressed('reset')) { v.resetUpright(); toast('Đã đặt lại xe'); }
+    audio.horn(input.act('horn'));
     player.pos.copy(v.pos);
   } else {
     audio.horn(false);
-    const f = (input.down('KeyW', 'ArrowUp') ? 1 : 0) - (input.down('KeyS', 'ArrowDown') ? 1 : 0);
-    const r = (input.down('KeyD', 'ArrowRight') ? 1 : 0) - (input.down('KeyA', 'ArrowLeft') ? 1 : 0);
+    const f = (input.act('forward') ? 1 : 0) - (input.act('back') ? 1 : 0);
+    const r = (input.act('right') ? 1 : 0) - (input.act('left') ? 1 : 0);
     const dir = new THREE.Vector3(Math.sin(camYaw) * f - Math.cos(camYaw) * r, 0, Math.cos(camYaw) * f + Math.sin(camYaw) * r);
     if (dir.lengthSq() > 1) dir.normalize();
-    player.update(dt, dir, input.down('ShiftLeft', 'ShiftRight'), input.justPressed('Space'));
-    if (input.justPressed('KeyR')) { player.pos.y += 2; player.onGround = false; }
+    player.update(dt, dir, input.act('sprint'), input.actPressed('jump'));
+    if (input.actPressed('reset')) { player.pos.y += 2; player.onGround = false; }
     // tree trunks are solid
     if (city?.pushOutOfTrunks?.(player.pos, player.radius)) player.root.position.copy(player.pos);
     // cars push the player around

@@ -75,3 +75,24 @@ kbd { display: inline-block; padding: 1px 6px; border-radius: 4px; background: r
 body.photo #hud > *:not(#attribution) { display: none !important; }
 
 .place-card { margin: 18px 0 8px; padding: 14px 16px; border-radius: 10px; background: rgba(255,157,0,.12); border: 1px solid rgba(255,157,0,.45); font-size: 18px; font-weight: 700; }
+
+/* controls: Tab help, menu list, key binding */
+.hint.center { text-align: center; margin-top: 14px; }
+h3 { font-size: 13px; letter-spacing: 2px; margin-top: 10px; color: #ff9d00; }
+#settings.menu-card.narrow { width: min(460px, 94vw); }
+#keyBinds { display: flex; flex-direction: column; gap: 6px; }
+.bindRow { display: grid; grid-template-columns: 1fr 96px 96px; gap: 6px; align-items: center; text-align: left; font-size: 13px; }
+.bindRow button { padding: 6px 4px; border-radius: 6px; border: 1px solid rgba(255,255,255,.18); background: rgba(0,0,0,.35); color: #fff; font-size: 12px; cursor: pointer; }
+.bindRow button:hover { border-color: #ff9d00; }
+.bindRow button.wait { border-color: #ff9d00; background: rgba(255,157,0,.2); animation: blink .8s infinite; }
+.bindRow.fixed span:last-child { grid-column: span 2; font-size: 12px; opacity: .6; text-align: center; }
+@keyframes blink { 50% { opacity: .5; } }
+#keyHint { position: absolute; top: 64px; left: 20px; font-size: 13px; padding: 5px 10px; border-radius: 6px; background: rgba(0,0,0,.45); }
+#keyHint.pulse { animation: hintPulse 1.2s ease-in-out infinite; background: rgba(255,157,0,.35); }
+@keyframes hintPulse { 50% { transform: scale(1.06); } }
+#keyHelp { position: absolute; top: 50%; right: 24px; transform: translateY(-50%); width: min(360px, 90vw); padding: 16px 18px; border-radius: 12px;
+  background: rgba(12,14,20,.82); border: 1px solid rgba(255,157,0,.35); text-shadow: none; }
+#keyHelp h3 { margin: 0 0 10px; }
+#keyHelpList { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; font-size: 13px; align-items: center; }
+#keyHelpList .k { text-align: right; white-space: nowrap; }
+#keyHelp .hint { margin-top: 12px; }

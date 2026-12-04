@@ -22,18 +22,8 @@
 
       <button id="playBtn" class="play">CHƠI</button>
 
-      <div class="controls">
-        <div><kbd>W A S D</kbd> lái / đi bộ</div>
-        <div><kbd>Chuột</kbd> xoay camera</div>
-        <div><kbd>F</kbd> lên / xuống xe</div>
-        <div><kbd>Space</kbd> phanh tay · nhảy</div>
-        <div><kbd>Shift</kbd> nitro · chạy</div>
-        <div><kbd>H</kbd> còi · <kbd>L</kbd> đèn</div>
-        <div><kbd>R</kbd> lật xe / thoát kẹt</div>
-        <div><kbd>C</kbd> đổi góc camera</div>
-        <div><kbd>P</kbd> ẩn HUD (chụp ảnh)</div>
-        <div><kbd>Esc</kbd> tạm dừng</div>
-      </div>
+      <div id="menuControls" class="controls"></div>
+      <p class="hint center">Đang chơi, bấm <kbd class="helpKey">Tab</kbd> để xem lại bảng phím · đổi phím trong <kbd>Esc</kbd> → Cài đặt</p>
     </div>
   </div>
 
@@ -64,6 +54,10 @@
       <div class="setting"><span>Đồ hoạ</span>
         <select id="setQuality"><option value="low">Thấp (máy yếu)</option><option value="medium">Trung bình</option><option value="high">Cao</option></select></div>
       <div class="setting"><span>Đảo trục chuột dọc</span><input id="setInvert" type="checkbox"></div>
+      <h3>PHÍM ĐIỀU KHIỂN</h3>
+      <p class="hint">Bấm vào một ô rồi bấm phím mới. <kbd>Esc</kbd> để huỷ, <kbd>Backspace</kbd> để bỏ trống ô.</p>
+      <div id="keyBinds"></div>
+      <button id="keysReset" class="ghost">Khôi phục phím mặc định</button>
       <button id="settingsBack" class="play">XONG</button>
     </div>
   </div>
@@ -86,6 +80,12 @@
     <div id="prompt" class="hidden"></div>
     <div id="drift" class="hidden"></div>
     <div id="toast" class="hidden"></div>
+    <div id="keyHint"></div>
+    <div id="keyHelp" class="hidden">
+      <h3>PHÍM ĐIỀU KHIỂN</h3>
+      <div id="keyHelpList"></div>
+      <p class="hint">Bấm <kbd class="helpKey">Tab</kbd> lần nữa để đóng · đổi phím trong <kbd>Esc</kbd> → Cài đặt</p>
+    </div>
     <div id="attribution"></div>
   </div>
 
