@@ -1,4 +1,4 @@
-# REAL CITY — game thế giới mở trên bản đồ 3D thật
+# VIRTUAL CITY — game thế giới mở trên bản đồ 3D thật
 
 Lái xe máy, ô tô, đi bộ quanh **Hồ Gươm, Hà Nội**: đường phố theo bản đồ thật, cảnh hồ vẽ lại như thật.
 
