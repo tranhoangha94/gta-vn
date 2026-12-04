@@ -3,7 +3,9 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 
 // Rigged player model made in Blender (art/player.blend -> public/models/player.glb):
-// 1.75 m tall ("Asian Guy" by thuberchs on Sketchfab, CC BY 4.0, modified: cleaned, rigged, animated), feet at y = 0, facing +Z, with "idle", "walk" and "run" clips authored in place.
+// the "CEO" in a black suit and sunglasses, 1.78 m ("Indian Man in suit" by ar.jethin on Sketchfab, CC BY 4.0,
+// modified: arms lowered, skinned to our 21-bone rig, reduced to 28k triangles), feet at y = 0, facing +Z,
+// with the "idle", "walk" and "run" clips authored in place.
 // Loaded once; if the file is missing the game keeps the procedural createHuman() figure.
 
 const URL_ = `${import.meta.env.BASE_URL}models/player.glb`;
@@ -20,7 +22,7 @@ export function loadPlayerModel() {
           o.receiveShadow = true;
           o.frustumCulled = false;   // skinned bounds don't follow the animation
           const m = o.material;
-          if (m) m.side = THREE.DoubleSide;   // photogrammetry scan: a few open edges (cuffs, cap)
+          if (m) m.side = THREE.DoubleSide;   // a few open edges (cuffs, collar)
         }
       });
       return gltf;

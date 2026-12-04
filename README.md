@@ -52,7 +52,7 @@ Code cho các địa điểm khác và ảnh 3D Google (`src/worlds/real.js`, to
 
 Dữ liệu bản đồ © OpenStreetMap contributors, ODbL.
 
-Nhân vật người chơi dựa trên ["Asian Guy"](https://sketchfab.com/3d-models/asian-guy-030fa3fd4bba4139969665b610fa451a) của [thuberchs](https://sketchfab.com/thuberchs), giấy phép [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/). Đã chỉnh sửa: bỏ nền, giảm lưới, thêm vành mũ, sửa texture, hạ tay, gắn xương và thêm hoạt ảnh đứng/đi/chạy.
+Nhân vật người chơi ("tổng tài" mặc vest, đeo kính râm) dựa trên ["Indian Man in suit"](https://sketchfab.com/3d-models/indian-man-in-suit-985dd9756d89464b9380414b5b12d8aa) của [ar.jethin](https://sketchfab.com/ar.jethin), giấy phép [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/). Đã chỉnh sửa: hạ tay, bỏ răng, giảm lưới còn 28.000 tam giác, gắn vào bộ xương 21 xương của game và dùng hoạt ảnh đứng/đi/chạy tự làm.
 
 Các model khác (Sketchfab, giấy phép [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/); đã chỉnh sửa: đổi tỉ lệ, giảm lưới, nén texture):
 - Tháp Rùa: ["Tháp Rùa - Turtle Tower on Hoan Kiem Lake"](https://sketchfab.com/3d-models/thap-rua-turtle-tower-on-hoan-kiem-lake-a22adcd051914e2e911debf0730cab28) của [minhduc26119931](https://sketchfab.com/minhduc26119931). Texture được làm sáng và ấm màu hơn.
