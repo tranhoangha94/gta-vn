@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { weathered } from './weathering.js';
 
 // Hand-built Hoan Kiem landmarks, placed and oriented from their real OSM footprints.
 
@@ -57,39 +58,6 @@ function tileTex() {
   return t;
 }
 
-// Box with an arched opening painted as a dark inset on each face (cheap and readable).
-function archedStorey(w, d, h, mat, darkMat, arches) {
-  const g = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-  body.position.y = h / 2;
-  g.add(body);
-  const archShape = (aw, ah) => {
-    const s = new THREE.Shape();
-    s.moveTo(-aw / 2, 0); s.lineTo(-aw / 2, ah - aw / 2);
-    s.absarc(0, ah - aw / 2, aw / 2, Math.PI, 0, true);
-    s.lineTo(aw / 2, 0); s.lineTo(-aw / 2, 0);
-    return new THREE.ShapeGeometry(s, 12);
-  };
-  const faces = [[0, d / 2 + 0.01, 0, w], [Math.PI, -d / 2 - 0.01, 0, w], [Math.PI / 2, 0, w / 2 + 0.01, d], [-Math.PI / 2, 0, -w / 2 - 0.01, d]];
-  for (const [ry, z, x, span] of faces) {
-    const n = Math.max(1, Math.round(arches * span / w));
-    const aw = Math.min(0.9, span / n * 0.5), ah = h * 0.62;
-    for (let i = 0; i < n; i++) {
-      const a = new THREE.Mesh(archShape(aw, ah), darkMat);
-      const off = (i - (n - 1) / 2) * (span / n);
-      a.rotation.y = ry;
-      if (ry === 0 || ry === Math.PI) a.position.set(off * (ry === 0 ? 1 : -1), h * 0.12, z);
-      else a.position.set(x, h * 0.12, off * (ry > 0 ? -1 : 1));
-      g.add(a);
-    }
-  }
-  // cornice
-  const cor = new THREE.Mesh(new THREE.BoxGeometry(w + 0.3, 0.22, d + 0.3), mat);
-  cor.position.y = h + 0.11;
-  g.add(cor);
-  return g;
-}
-
 // Vietnamese hip roof with upturned corners.
 function hipRoof(L, W, H, overhang, mat) {
   const l = L / 2 + overhang, w = W / 2 + overhang, ridge = Math.max(0.2, l - w * 0.9);
@@ -132,28 +100,17 @@ export function buildLandmarks(city) {
   const roofMat = new THREE.MeshStandardMaterial({ map: tileTex(), roughness: 0.85 });
   const redWood = new THREE.MeshStandardMaterial({ color: 0xb3241c, roughness: 0.55 });
   const ochre = new THREE.MeshStandardMaterial({ map: plasterTex('#d9a441', false), roughness: 0.9 });
+  const vermilion = new THREE.MeshStandardMaterial({ color: 0xc8261c, roughness: 0.42, metalness: 0.0 });
 
   for (const sp of city.special) {
     const o = obb(sp.pts);
     if (sp.kind === 'turtleTower') {
-      // Tháp Rùa: three tapering storeys with arched openings, small crown on top
-      const t = new THREE.Group();
-      const L = Math.max(5.2, o.L), W = Math.max(3.8, o.W);
-      const s1 = archedStorey(L, W, 3.4, oldPlaster, dark, 3);
-      const s2 = archedStorey(L * 0.74, W * 0.78, 2.6, oldPlaster, dark, 2);
-      s2.position.y = 3.62;
-      const s3 = archedStorey(L * 0.5, W * 0.58, 2.0, oldPlaster, dark, 1);
-      s3.position.y = 3.62 + 2.82;
-      const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.9, 1.4, 8), oldPlaster);
-      crown.position.y = 3.62 + 2.82 + 2.2 + 0.7;
-      const orb = new THREE.Mesh(new THREE.SphereGeometry(0.28, 12, 8), oldPlaster);
-      orb.position.y = crown.position.y + 0.85;
-      const plinth = new THREE.Mesh(new THREE.BoxGeometry(L + 0.6, 3.4, W + 0.6), oldPlaster);
-      plinth.position.y = -1.7;
-      t.add(s1, s2, s3, crown, orb, plinth);
-      t.position.set(o.x, 0.18, o.z);
+      // Tháp Rùa, built to its surveyed size; long faces (3 Gothic arches) face east and west
+      const isl = (city.islets || []).find((i) => pointIn(o.x, o.z, i.ring));
+      const y0 = isl ? isl.height(o.x, o.z) : 0.2;
+      const t = buildTurtleTower(Math.sin(o.rot) < 0 ? 1 : -1, y0);
+      t.position.set(o.x, y0, o.z);
       t.rotation.y = o.rot;
-      t.traverse((m) => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
       colliders.add(t);
     } else if (sp.kind === 'temple') {
       const t = new THREE.Group();
@@ -202,47 +159,49 @@ export function buildLandmarks(city) {
       const t = (s - cum[i - 1]) / ((cum[i] - cum[i - 1]) || 1);
       return { x: pts[i - 1].x + (pts[i].x - pts[i - 1].x) * t, z: pts[i - 1].z + (pts[i].z - pts[i - 1].z) * t, dx: (pts[i].x - pts[i - 1].x), dz: (pts[i].z - pts[i - 1].z) };
     };
-    const rise = Math.min(2.2, total * 0.06 + 0.6);
-    const yAt = (s) => 0.12 + Math.sin(Math.PI * s / total) * rise;
-    const deckGeos = [], railGeos = [];
+    const rise = Math.min(1.9, total * 0.05 + 0.5);
+    const yAt = (s) => 0.2 + Math.sin(Math.PI * s / total) * rise;
+    const deckGeos = [], redGeos = [];
     const w = b.width + 0.4;
     const step = 0.8;
+    const P3 = (s, side, dy) => {
+      const a = at(s), L = Math.hypot(a.dx, a.dz) || 1;
+      const nx = a.dz / L, nz = -a.dx / L;
+      return new THREE.Vector3(a.x + nx * side, yAt(s) + dy, a.z + nz * side);
+    };
     for (let s = 0; s < total; s += step) {
       const s2 = Math.min(total, s + step);
-      const a = at(s), c = at(s2);
-      const ya = yAt(s), yc = yAt(s2);
-      const len = Math.hypot(c.x - a.x, c.z - a.z) + 0.05;
-      const box = new THREE.BoxGeometry(w, 0.25, Math.hypot(len, yc - ya));
-      const m = new THREE.Matrix4();
-      const yaw = Math.atan2(c.x - a.x, c.z - a.z);
-      const pitch = -Math.atan2(yc - ya, len);
-      m.compose(new THREE.Vector3((a.x + c.x) / 2, (ya + yc) / 2 - 0.12, (a.z + c.z) / 2), new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, yaw, 0, 'YXZ')), new THREE.Vector3(1, 1, 1));
-      box.applyMatrix4(m);
-      deckGeos.push(box);
-      // posts + rails both sides
-      const nx = Math.cos(yaw), nz = -Math.sin(yaw);
-      for (const side of [1, -1]) {
-        const post = new THREE.BoxGeometry(0.12, 1.0, 0.12);
-        post.translate(a.x + nx * side * (w / 2 - 0.06), ya + 0.5, a.z + nz * side * (w / 2 - 0.06));
-        railGeos.push(post);
-        const rail = new THREE.BoxGeometry(0.1, 0.1, Math.hypot(len, yc - ya));
-        rail.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3((a.x + c.x) / 2 + nx * side * (w / 2 - 0.06), (ya + yc) / 2 + 0.95, (a.z + c.z) / 2 + nz * side * (w / 2 - 0.06)), new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, yaw, 0, 'YXZ')), new THREE.Vector3(1, 1, 1)));
-        railGeos.push(rail);
+      deckGeos.push(beam(P3(s, 0, -0.12), P3(s2, 0, -0.12), w, 0.24));
+      // red fascia boards along both deck edges
+      for (const side of [1, -1]) redGeos.push(beam(P3(s, side * (w / 2 + 0.03), -0.2), P3(s2, side * (w / 2 + 0.03), -0.2), 0.06, 0.3));
+    }
+    // bents: pairs of slender square posts standing in the lake, with a cap beam
+    for (let s = 1.6; s < total - 1; s += 3.2) {
+      const land = !city.isWater(at(s).x, at(s).z);
+      if (land) continue;
+      for (const side of [1, -1]) redGeos.push(beam(P3(s, side * (w / 2 - 0.15), -0.24), P3(s, side * (w / 2 - 0.05), -yAt(s) - 2.8), 0.2, 0.2));
+      redGeos.push(beam(P3(s, w / 2, -0.34), P3(s, -w / 2, -0.34), 0.24, 0.2));
+    }
+    // railings: posts, top and bottom rails, X lattice in every panel (as in photos)
+    const panel = 1.6;
+    for (const side of [1, -1]) {
+      const off = side * (w / 2 - 0.06);
+      for (let s = 0; s < total - 0.01; s += panel) {
+        const s2 = Math.min(total, s + panel);
+        redGeos.push(beam(P3(s, off, 0), P3(s, off, 1.0), 0.13, 0.13));
+        redGeos.push(beam(P3(s, off, 0.98), P3(s2, off, 0.98), 0.12, 0.1));
+        redGeos.push(beam(P3(s, off, 0.16), P3(s2, off, 0.16), 0.08, 0.08));
+        redGeos.push(beam(P3(s, off, 0.2), P3(s2, off, 0.92), 0.05, 0.06));
+        redGeos.push(beam(P3(s, off, 0.92), P3(s2, off, 0.2), 0.05, 0.06));
       }
+      redGeos.push(beam(P3(total, off, 0), P3(total, off, 1.0), 0.13, 0.13));
     }
-    // supporting piers in the water
-    for (let s = total * 0.15; s < total * 0.9; s += 5) {
-      const a = at(s);
-      const pier = new THREE.CylinderGeometry(0.18, 0.18, yAt(s) + 2.6, 8);
-      pier.translate(a.x, (yAt(s) - 2.6) / 2, a.z);
-      railGeos.push(pier);
-    }
-    const deck = new THREE.Mesh(mergeGeometries(deckGeos), redWood);
-    const rails = new THREE.Mesh(mergeGeometries(railGeos.map((g) => (g.index ? g.toNonIndexed() : g))), redWood);
-    deck.castShadow = rails.castShadow = true;
-    deck.receiveShadow = true;
-    colliders.add(deck);
-    group.add(rails);
+    const deckMat = new THREE.MeshStandardMaterial({ map: plankTex(), color: 0x9c3a2a, roughness: 0.7 });
+    const deck = new THREE.Mesh(mergeGeometries(deckGeos), deckMat);
+    const red = new THREE.Mesh(mergeGeometries(redGeos), vermilion);
+    deck.castShadow = red.castShadow = true;
+    deck.receiveShadow = red.receiveShadow = true;
+    colliders.add(deck, red);
 
     // Tháp Bút (Pen Tower) on a rock mound at the landward end of the main bridge
     if (/Thê Húc/i.test(b.tags.name || '')) {
@@ -302,4 +261,243 @@ function islandAt(city, p) {
     if (inside) return true;
   }
   return false;
+}
+
+function pointIn(x, z, r) {
+  let inside = false;
+  for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+    if ((r[i].z > z) !== (r[j].z > z) && x < ((r[j].x - r[i].x) * (z - r[i].z)) / (r[j].z - r[i].z) + r[i].x) inside = !inside;
+  }
+  return inside;
+}
+
+// box of cross-section w x h running from a to b
+function beam(a, b, w, h) {
+  const d = new THREE.Vector3().subVectors(b, a);
+  const L = d.length() || 0.001;
+  const g = new THREE.BoxGeometry(w, h, L);
+  // Matrix4.lookAt(eye, target) aims local +Z from target to eye: (b, a) runs the box from a to b
+  const m = new THREE.Matrix4().lookAt(b, a, Math.abs(d.y) > L * 0.99 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0));
+  g.applyMatrix4(m);
+  g.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2);
+  return g.index ? g.toNonIndexed() : g;
+}
+
+function plankTex() {
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 128;
+  const g = c.getContext('2d');
+  g.fillStyle = '#b88a6a'; g.fillRect(0, 0, 128, 128);
+  for (let x = 0; x < 128; x += 16) {
+    g.fillStyle = `rgba(${90 + Math.random() * 40},${50 + Math.random() * 20},${35},0.35)`; g.fillRect(x, 0, 16, 128);
+    g.fillStyle = 'rgba(30,15,10,0.6)'; g.fillRect(x, 0, 1.5, 128);
+  }
+  for (let i = 0; i < 300; i++) { g.fillStyle = 'rgba(40,25,15,0.15)'; g.fillRect(Math.random() * 128, Math.random() * 128, 1, 6 + Math.random() * 14); }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+
+// ---------- Tháp Rùa ----------
+// Weathered grey-white stucco with black rain streaks and moss, from reference photos.
+function towerTex() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 512;
+  const g = c.getContext('2d');
+  g.fillStyle = '#cfcbc0'; g.fillRect(0, 0, 512, 512);
+  for (let i = 0; i < 30000; i++) { const v = 120 + Math.random() * 120; g.fillStyle = `rgba(${v},${v},${v - 6},0.08)`; g.fillRect(Math.random() * 512, Math.random() * 512, 2, 2); }
+  for (let i = 0; i < 60; i++) {
+    const x = Math.random() * 512, w = 2 + Math.random() * 14, y = Math.random() * 300, len = 80 + Math.random() * 400;
+    const gr = g.createLinearGradient(0, y, 0, y + len);
+    gr.addColorStop(0, `rgba(45,45,40,${0.15 + Math.random() * 0.3})`); gr.addColorStop(1, 'rgba(45,45,40,0)');
+    g.fillStyle = gr; g.fillRect(x, y, w, len);
+  }
+  for (let i = 0; i < 40; i++) {
+    g.fillStyle = `rgba(${70 + Math.random() * 20},${85 + Math.random() * 20},55,${0.08 + Math.random() * 0.15})`;
+    g.beginPath(); g.ellipse(Math.random() * 512, 380 + Math.random() * 132, 10 + Math.random() * 40, 6 + Math.random() * 20, 0, 0, Math.PI * 2); g.fill();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = 8;
+  return t;
+}
+
+// pointed (lancet) arch outline, bottom centre (cx, y0), width w, total height h
+function lancet(cx, y0, w, h) {
+  const a = w / 2, R = w * 1.25;
+  const rise = Math.sqrt(R * R - (R - a) * (R - a));
+  const spring = y0 + Math.max(0.05, h - rise);
+  const pts = [new THREE.Vector2(cx - a, y0), new THREE.Vector2(cx + a, y0), new THREE.Vector2(cx + a, spring)];
+  const phiApex = Math.acos((a - R) / R);
+  const N = 10;
+  // right arc: centre at (cx + a - R, spring), from angle 0 up to the apex
+  for (let i = 1; i <= N; i++) {
+    const phi = (Math.PI - phiApex) * (i / N);
+    pts.push(new THREE.Vector2(cx + a - R + Math.cos(phi) * R, spring + Math.sin(phi) * R));
+  }
+  // left arc: centre at (cx - a + R, spring), from the apex down to angle PI
+  for (let i = 1; i <= N; i++) {
+    const phi = phiApex + (Math.PI - phiApex) * (i / N);
+    pts.push(new THREE.Vector2(cx - a + R + Math.cos(phi) * R, spring + Math.sin(phi) * R));
+  }
+  return new THREE.Path(pts.reverse());
+}
+
+// a wall panel (in its local XY, thickness along Z, centred) pierced by openings
+function piercedWall(width, height, thick, holes) {
+  const s = new THREE.Shape([new THREE.Vector2(-width / 2, 0), new THREE.Vector2(width / 2, 0), new THREE.Vector2(width / 2, height), new THREE.Vector2(-width / 2, height)]);
+  for (const h of holes) s.holes.push(h);
+  const g = new THREE.ExtrudeGeometry(s, { depth: thick, bevelEnabled: false, curveSegments: 16 });
+  g.translate(0, 0, -thick / 2);
+  return g;
+}
+
+// one storey: four pierced walls, pilasters, cornice; long faces along local X at z = +-d/2
+function storey(L, D, H, t, longHoles, shortHoles, pilastersLong, pilastersShort) {
+  const geos = [];
+  const front = piercedWall(L, H, t, longHoles(1)); front.translate(0, 0, D / 2 - t / 2); geos.push(front);
+  const back = piercedWall(L, H, t, longHoles(-1)); back.rotateY(Math.PI); back.translate(0, 0, -D / 2 + t / 2); geos.push(back);
+  for (const sd of [1, -1]) {
+    const side = piercedWall(D - 2 * t, H, t, shortHoles());
+    side.rotateY(sd * Math.PI / 2);
+    side.translate(sd * (L / 2 - t / 2), 0, 0);
+    geos.push(side);
+  }
+  for (const x of pilastersLong) for (const sd of [1, -1]) geos.push(new THREE.BoxGeometry(0.26, H, 0.1).translate(x, H / 2, sd * (D / 2 + 0.05)));
+  for (const z of pilastersShort) for (const sd of [1, -1]) geos.push(new THREE.BoxGeometry(0.1, H, 0.26).translate(sd * (L / 2 + 0.05), H / 2, z));
+  // string course at the arch springing + cornice at the top
+  geos.push(new THREE.BoxGeometry(L + 0.12, 0.1, D + 0.12).translate(0, H * 0.18, 0));
+  geos.push(new THREE.BoxGeometry(L + 0.34, 0.14, D + 0.34).translate(0, H + 0.07, 0));
+  geos.push(new THREE.BoxGeometry(L + 0.22, 0.1, D + 0.22).translate(0, H - 0.05, 0));
+  return geos.map((g) => (g.index ? g.toNonIndexed() : g));
+}
+
+function balustrade(L, D, y, h, spacing) {
+  const geos = [];
+  const post = (x, z) => geos.push(new THREE.CylinderGeometry(0.035, 0.05, h - 0.12, 6).translate(x, y + (h - 0.12) / 2 + 0.04, z));
+  for (let x = -L / 2 + 0.15; x <= L / 2 - 0.15; x += spacing) { post(x, D / 2 - 0.08); post(x, -D / 2 + 0.08); }
+  for (let z = -D / 2 + 0.15 + spacing; z <= D / 2 - 0.15 - spacing / 2; z += spacing) { post(L / 2 - 0.08, z); post(-L / 2 + 0.08, z); }
+  for (const sd of [1, -1]) {
+    geos.push(new THREE.BoxGeometry(L, 0.08, 0.16).translate(0, y + h - 0.04, sd * (D / 2 - 0.08)));
+    geos.push(new THREE.BoxGeometry(0.16, 0.08, D).translate(sd * (L / 2 - 0.08), y + h - 0.04, 0));
+    geos.push(new THREE.BoxGeometry(L, 0.06, 0.18).translate(0, y + 0.03, sd * (D / 2 - 0.08)));
+    geos.push(new THREE.BoxGeometry(0.18, 0.06, D).translate(sd * (L / 2 - 0.08), y + 0.03, 0));
+  }
+  // corner piers with finials
+  for (const sx of [1, -1]) for (const sz of [1, -1]) {
+    geos.push(new THREE.BoxGeometry(0.28, h + 0.2, 0.28).translate(sx * (L / 2 - 0.1), y + (h + 0.2) / 2, sz * (D / 2 - 0.1)));
+    geos.push(new THREE.ConeGeometry(0.13, 0.42, 4).rotateY(Math.PI / 4).translate(sx * (L / 2 - 0.1), y + h + 0.41, sz * (D / 2 - 0.1)));
+  }
+  return geos.map((g) => (g.index ? g.toNonIndexed() : g));
+}
+
+// small Vietnamese roof: concave slopes and upturned corners (đầu đao)
+function curvedRoof(half, H, flick) {
+  const rings = 7, M = 8;
+  const verts = [];
+  for (let k = 0; k <= rings; k++) {
+    const f = k / rings;
+    const hs = half * (1 - f) + 0.05;
+    const y = H * Math.pow(f, 1.7);
+    const ring = [];
+    for (let side = 0; side < 4; side++) for (let i = 0; i < M; i++) {
+      const t = -1 + (2 * i) / M;
+      let x = t * hs, z = hs;
+      const lift = flick * Math.pow(Math.abs(t), 4) * Math.pow(1 - f, 2);
+      const ext = 1 + 0.12 * Math.pow(Math.abs(t), 4) * (1 - f);
+      const ang = side * Math.PI / 2, c = Math.cos(ang), s = Math.sin(ang);
+      ring.push(new THREE.Vector3((x * c + z * s) * ext, y + lift, (-x * s + z * c) * ext));
+    }
+    verts.push(ring);
+  }
+  const pos = [];
+  const n = 4 * M;
+  for (let k = 0; k < rings; k++) for (let i = 0; i < n; i++) {
+    const a = verts[k][i], b = verts[k][(i + 1) % n], c = verts[k + 1][(i + 1) % n], d = verts[k + 1][i];
+    for (const v of [a, c, b, a, d, c]) pos.push(v.x, v.y, v.z);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.computeVertexNormals();
+  const uv = [];
+  for (let i = 0; i < pos.length; i += 3) uv.push(pos[i] * 0.8, pos[i + 2] * 0.8 + pos[i + 1]);
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  return g;
+}
+
+function buildTurtleTower(eastSign, groundY) {
+  const plaster = weathered(new THREE.MeshStandardMaterial({ map: towerTex(), roughness: 0.95 }), { ground: groundY, floor: 2.6, strength: 0.9 });
+  plaster.map.repeat.set(0.33, 0.33);
+  const dark = new THREE.MeshStandardMaterial({ color: 0x15140f, roughness: 1 });
+  const roofTiles = new THREE.MeshStandardMaterial({ map: oldTileTex(), roughness: 0.9, side: THREE.DoubleSide });
+  const geos = [];
+  const add = (list, y) => { for (const g of list) { g.translate(0, y, 0); geos.push(g); } };
+  // plinth 0.8 m (part of it hidden in the mound) with steps down to the water on both long sides
+  add([new THREE.BoxGeometry(6.9, 1.4, 5.2).translate(0, -0.1, 0).toNonIndexed()], 0);
+  for (const sd of [1, -1]) for (let i = 0; i < 3; i++) add([new THREE.BoxGeometry(1.6, 0.2, 0.35).translate(0, 0.5 - i * 0.2, sd * (2.6 + 0.17 + i * 0.35)).toNonIndexed()], 0);
+  // storey 1: 6.28 x 4.54, three arches E/W (centre one larger), two N/S
+  const L1 = 6.28, D1 = 4.54, H1 = 2.75, t = 0.42;
+  add(storey(L1, D1, H1, t,
+    () => [lancet(0, 0.1, 1.15, 2.25), lancet(-1.95, 0.25, 0.78, 1.85), lancet(1.95, 0.25, 0.78, 1.85)],
+    () => [lancet(-0.9, 0.25, 0.7, 1.8), lancet(0.9, 0.25, 0.7, 1.8)],
+    [-3.0, -1.05, 1.05, 3.0], [-2.1, 0, 2.1]), 0.6);
+  add(balustrade(L1 + 0.1, D1 + 0.1, 0.6 + H1 + 0.14, 0.55, 0.2), 0);
+  // storey 2: 4.8 x 3.64
+  const y2 = 0.6 + H1 + 0.14, L2 = 4.8, D2 = 3.64, H2 = 2.2;
+  add(storey(L2, D2, H2, 0.36,
+    () => [lancet(0, 0.1, 0.9, 1.75), lancet(-1.5, 0.2, 0.6, 1.45), lancet(1.5, 0.2, 0.6, 1.45)],
+    () => [lancet(-0.7, 0.2, 0.55, 1.4), lancet(0.7, 0.2, 0.55, 1.4)],
+    [-2.3, -0.8, 0.8, 2.3], [-1.65, 0, 1.65]), y2);
+  add(balustrade(L2 + 0.1, D2 + 0.1, y2 + H2 + 0.14, 0.5, 0.2), 0);
+  // storey 3: 2.97 x 1.9, round window (0.68 m) on the east face only
+  const y3 = y2 + H2 + 0.14, L3 = 2.97, D3 = 1.9, H3 = 1.25;
+  add(storey(L3, D3, H3, 0.3,
+    (face) => (face === eastSign ? [new THREE.Path().absarc(0, 0.68, 0.34, 0, Math.PI * 2, true)] : []),
+    () => [lancet(0, 0.25, 0.4, 0.8)],
+    [-1.4, 1.4], []), y3);
+  // top pavilion 2 m square with a curved roof
+  const y4 = y3 + H3 + 0.14;
+  for (const sx of [1, -1]) for (const sz of [1, -1]) add([new THREE.BoxGeometry(0.2, 0.55, 0.2).translate(sx * 0.85, 0.27, sz * 0.85).toNonIndexed()], y4);
+  add([new THREE.BoxGeometry(1.5, 0.5, 1.5).translate(0, 0.25, 0).toNonIndexed()], y4);
+  const body = new THREE.Mesh(mergeGeometries(geos), plaster);
+  // dark interior behind the arches
+  const inner = new THREE.Mesh(mergeGeometries([
+    new THREE.BoxGeometry(L1 - 1.0, H1 - 0.1, D1 - 1.0).translate(0, 0.6 + H1 / 2, 0),
+    new THREE.BoxGeometry(L2 - 0.85, H2 - 0.1, D2 - 0.85).translate(0, y2 + H2 / 2, 0),
+    new THREE.BoxGeometry(L3 - 0.7, H3 - 0.1, D3 - 0.7).translate(0, y3 + H3 / 2, 0),
+  ]), dark);
+  const roof1 = new THREE.Mesh(curvedRoof(1.35, 0.55, 0.32), roofTiles);
+  roof1.position.y = y4 + 0.5;
+  const roof2 = new THREE.Mesh(curvedRoof(0.85, 0.5, 0.25), roofTiles);
+  roof2.position.y = y4 + 0.85;
+  const knob = new THREE.Mesh(mergeGeometries([
+    new THREE.CylinderGeometry(0.06, 0.12, 0.3, 8).translate(0, 0.15, 0),
+    new THREE.SphereGeometry(0.11, 10, 8).translate(0, 0.36, 0),
+  ]), plaster);
+  knob.position.y = y4 + 1.33;
+  const t3 = new THREE.Group();
+  t3.add(body, inner, roof1, roof2, knob);
+  t3.traverse((m) => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
+  return t3;
+}
+
+function oldTileTex() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d');
+  g.fillStyle = '#5b4a40'; g.fillRect(0, 0, 128, 128);
+  for (let y = 0; y < 128; y += 8) {
+    for (let x = (y / 8) % 2 ? 4 : 0; x < 128; x += 8) {
+      const v = Math.random();
+      g.fillStyle = `rgba(${90 + v * 40},${70 + v * 30},${55 + v * 20},0.7)`; g.fillRect(x, y, 7, 7);
+    }
+    g.fillStyle = 'rgba(0,0,0,0.4)'; g.fillRect(0, y + 7, 128, 1);
+  }
+  for (let i = 0; i < 30; i++) { g.fillStyle = `rgba(70,90,50,${0.15 + Math.random() * 0.25})`; g.fillRect(Math.random() * 128, Math.random() * 128, 6 + Math.random() * 20, 4 + Math.random() * 10); }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
 }

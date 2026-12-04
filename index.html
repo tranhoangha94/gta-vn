@@ -16,8 +16,8 @@
       <p class="tagline">Thế giới mở trên bản đồ thật của Trái Đất</p>
 
       <div class="tabs">
-        <button class="tab active" data-tab="osm">🗺️ Bản đồ thật<br /><small>miễn phí, không cần key</small></button>
-        <button class="tab" data-tab="real">📷 Ảnh 3D thật<br /><small>cần token miễn phí</small></button>
+        <button class="tab active" data-tab="osm">🗺️ Thành phố thật<br /><small>đường phố theo bản đồ</small></button>
+        <button class="tab" data-tab="real">📷 Ảnh 3D Google<br /><small>thành phố lớn thế giới</small></button>
         <button class="tab" data-tab="offline">🏙️ Giả lập<br /><small>offline</small></button>
       </div>
 
@@ -26,13 +26,7 @@
       </div>
 
       <div class="tab-body hidden" id="tab-real">
-        <label>Cesium ion token (miễn phí) hoặc Google API key <a href="#" id="keyHelpBtn">(lấy token thế nào?)</a></label>
-        <input id="apiKey" type="password" placeholder="eyJhbGciOi...  hoặc  AIza..." autocomplete="off" spellcheck="false" />
-        <div id="keyHelp" class="help hidden">
-          <b>Cách miễn phí, không cần thẻ:</b> đăng ký tài khoản Community tại <b>ion.cesium.com</b> → <b>Access Tokens</b> → copy <i>Default Token</i> (bắt đầu bằng <code>eyJ</code>) → dán vào đây. Cesium ion cung cấp lại bản đồ ảnh 3D Google Photorealistic cho tài khoản miễn phí (dùng cá nhân, có giới hạn lượt tải mỗi tháng).<br />
-          <b>Hoặc</b> Google Maps API key có bật Map Tiles API (Google yêu cầu bật thanh toán).<br />
-          Token chỉ lưu trong trình duyệt này.
-        </div>
+        <p class="hint" id="realHint">Ảnh chụp 3D thật của Google ở các thành phố có dữ liệu 3D (New York, Los Angeles, Tokyo, Paris…). Không cần nhập gì. Nơi Google chỉ có ảnh vệ tinh phẳng (như Hồ Gươm) game tự dựng cảnh 3D từ bản đồ.</p>
         <label>Chất lượng đồ hoạ</label>
         <select id="quality">
           <option value="16">Thấp (máy yếu)</option>

@@ -3,6 +3,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildBVH } from '../physics.js';
 import { createHuman } from '../models.js';
 import { buildLandmarks } from './landmarks.js';
+import { weathered } from './weathering.js';
+import { buildRealTrees, buildLakeWater, buildIslet, buildReeds, buildShoreEdge, stoneWallTexture, grassTexture, windUniform } from './nature.js';
 
 const DEG = Math.PI / 180;
 export const OVERPASS = [
@@ -50,10 +52,12 @@ function parseLen(v) {
   const m = String(v).match(/-?\d+(\.\d+)?/);
   return m ? parseFloat(m[0]) : null;
 }
-function canvasTex(w, h, draw) {
+function canvasTex(w, h, draw, scale = 1) {
   const c = document.createElement('canvas');
-  c.width = w; c.height = h;
-  draw(c.getContext('2d'), w, h);
+  c.width = w * scale; c.height = h * scale;
+  const g = c.getContext('2d');
+  g.scale(scale, scale);
+  draw(g, w, h);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
@@ -70,9 +74,39 @@ function speckle(g, w, h, n, a) {
   }
 }
 
+// ageing marks painted into facade tiles
+function peel(g, x, y, r) {
+  // flaked-off plaster showing the old brick underneath
+  g.save();
+  g.beginPath();
+  for (let a = 0; a <= Math.PI * 2 + 0.01; a += 0.4) {
+    const rr = r * (0.6 + rnd() * 0.5);
+    g.lineTo(x + Math.cos(a) * rr * 1.4, y + Math.sin(a) * rr);
+  }
+  g.closePath();
+  g.clip();
+  g.fillStyle = '#8f5a45'; g.fillRect(x - r * 2, y - r * 2, r * 4, r * 4);
+  g.fillStyle = 'rgba(200,190,170,0.7)';
+  for (let yy = y - r * 2; yy < y + r * 2; yy += 6) {
+    g.fillRect(x - r * 2, yy, r * 4, 1.2);
+    for (let xx = x - r * 2 + ((yy / 6) % 2) * 6; xx < x + r * 2; xx += 12) g.fillRect(xx, yy, 1.2, 6);
+  }
+  g.restore();
+  g.strokeStyle = 'rgba(60,50,40,0.35)'; g.lineWidth = 1;
+  g.beginPath(); g.arc(x, y, r * 1.05, 0, Math.PI * 2); g.stroke();
+}
+function drip(g, x, y, w, len, a = 0.22, col = '60,55,45') {
+  const gr = g.createLinearGradient(0, y, 0, y + len);
+  gr.addColorStop(0, `rgba(${col},${a})`); gr.addColorStop(1, `rgba(${col},0)`);
+  g.fillStyle = gr;
+  for (let i = 0; i < 5; i++) { const xx = x + rnd() * w; g.fillRect(xx, y, 2 + rnd() * 5, len * (0.5 + rnd() * 0.5)); }
+  g.fillRect(x, y, w, len * 0.25);
+}
+
 // ---------- Hanoi textures (one tile = one 4 m bay x one 3.4 m floor) ----------
 function upperFacade(kind) {
   return canvasTex(256, 218, (g, w, h) => {
+    seed = 1000 + kind * 77;
     g.fillStyle = '#f3f0ea';
     g.fillRect(0, 0, w, h);
     speckle(g, w, h, 5000, 0.06);
@@ -93,7 +127,15 @@ function upperFacade(kind) {
         g.fillStyle = 'rgba(0,0,0,0.25)';
         for (let y = y0 + 6; y < y1; y += 7) g.fillRect(sx + 4, y, 36, 2);
       }
+      // moulded surround + sill, with drip stains below; louvres faded and dusty
+      g.strokeStyle = 'rgba(0,0,0,0.18)'; g.lineWidth = 2; g.strokeRect(x0 - 8, y0 - 10, x1 - x0 + 16, y1 - y0 + 14);
+      g.fillStyle = '#e6e0d2'; g.fillRect(x0 - 16, y0 - 18, x1 - x0 + 32, 8);
+      g.fillStyle = 'rgba(30,40,35,0.6)'; g.fillRect(x0 + 6, y0 + 6, x1 - x0 - 12, y1 - y0 - 12);
+      g.fillStyle = 'rgba(160,190,200,0.25)'; g.fillRect(x0 + 10, y0 + 10, 30, y1 - y0 - 20);
       g.fillStyle = '#d9d4c8'; g.fillRect(x0 - 14, y1 + 2, x1 - x0 + 28, 8);
+      drip(g, x0 - 10, y1 + 10, x1 - x0 + 20, 26, 0.28);
+      peel(g, 30, 200, 9);
+      peel(g, 226, 60, 6);
     } else if (kind === 1) {
       // tube house: balcony with railing, glass door, plants, AC unit
       g.fillStyle = '#4a4f55'; g.fillRect(40, 30, 176, 150);
@@ -106,6 +148,12 @@ function upperFacade(kind) {
       g.fillStyle = '#e8e8e8'; g.fillRect(196, 60, 34, 26);
       g.fillStyle = '#9a9a9a'; for (let y = 64; y < 84; y += 4) g.fillRect(198, y, 30, 1);
       g.fillStyle = '#3d7a3a'; g.beginPath(); g.arc(46, 150, 14, Math.PI, 0); g.fill();
+      // rust running down from the AC unit, laundry on the railing, dusty glass
+      drip(g, 200, 86, 28, 60, 0.35, '120,70,35');
+      for (const [x, c] of [[90, '#d84b3c'], [112, '#f2f2f2'], [130, '#3f6fb5'], [150, '#e8c547']]) { g.fillStyle = c; g.fillRect(x, 150, 14, 18 + rnd() * 10); }
+      g.fillStyle = 'rgba(120,110,90,0.18)'; g.fillRect(48, 120, 160, 54);
+      drip(g, 20, 186, 216, 24, 0.3);
+      peel(g, 14, 110, 7);
     } else {
       // newer building: wide window band
       g.fillStyle = '#5d6b78'; g.fillRect(16, 44, 224, 120);
@@ -113,13 +161,16 @@ function upperFacade(kind) {
       gr.addColorStop(0, '#a9c3d6'); gr.addColorStop(1, '#46627a');
       g.fillStyle = gr; g.fillRect(22, 50, 212, 108);
       g.fillStyle = '#5d6b78'; g.fillRect(126, 50, 4, 108); g.fillRect(74, 50, 3, 108); g.fillRect(178, 50, 3, 108);
+      drip(g, 16, 164, 224, 30, 0.2);
     }
-  });
+    speckle(g, w, h, 2500, 0.05);
+  }, 2);
 }
 
 function shopFacade(kind) {
   const signs = [['#c62828', '#ffd54f'], ['#1565c0', '#ffffff'], ['#2e7d32', '#fff59d'], ['#ef6c00', '#ffffff'], ['#6a1b9a', '#ffe082']];
   return canvasTex(256, 218, (g, w, h) => {
+    seed = 2000 + kind * 91;
     g.fillStyle = '#e9e4da';
     g.fillRect(0, 0, w, h);
     speckle(g, w, h, 3000, 0.07);
@@ -143,7 +194,11 @@ function shopFacade(kind) {
       g.fillStyle = 'rgba(255,214,150,0.55)'; g.fillRect(22, 70, 100, 140); g.fillRect(134, 70, 100, 140);
       g.fillStyle = '#3b2f25'; g.fillRect(70, 70, 4, 140); g.fillRect(182, 70, 4, 140);
     }
-  });
+    // sun-faded, dusty signboard and grime along the top of the shopfront
+    g.fillStyle = 'rgba(230,220,200,0.18)'; g.fillRect(8, 10, 240, 44);
+    drip(g, 8, 54, 240, 14, 0.35);
+    speckle(g, w, h, 2500, 0.05);
+  }, 2);
 }
 
 function pavingTexture() {
@@ -174,24 +229,6 @@ function asphaltTexture(lines) {
     // kerb shadow
     g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(0, 0, 4, h); g.fillRect(w - 4, 0, 4, h);
   });
-}
-
-function waterNormalTexture() {
-  const c = document.createElement('canvas');
-  c.width = c.height = 256;
-  const g = c.getContext('2d');
-  const img = g.createImageData(256, 256);
-  const hgt = (x, y) => Math.sin(x * 0.15 + Math.sin(y * 0.07) * 2) * 0.5 + Math.sin(y * 0.21 + x * 0.05) * 0.35 + Math.sin((x + y) * 0.31) * 0.15;
-  for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) {
-    const dx = hgt(x + 1, y) - hgt(x - 1, y), dy = hgt(x, y + 1) - hgt(x, y - 1);
-    const n = new THREE.Vector3(-dx, -dy, 1.6).normalize();
-    const i = (y * 256 + x) * 4;
-    img.data[i] = (n.x * 0.5 + 0.5) * 255; img.data[i + 1] = (n.y * 0.5 + 0.5) * 255; img.data[i + 2] = (n.z * 0.5 + 0.5) * 255; img.data[i + 3] = 255;
-  }
-  g.putImageData(img, 0, 0);
-  const t = new THREE.CanvasTexture(c);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  return t;
 }
 
 // Hanoi wall colours (ochre "vàng Hà Nội" dominates)
@@ -289,7 +326,7 @@ function pointInPoly(x, z, poly) {
 export class OSMCity {
   // hybrid: the ground, roads and lake come from Google's photographed tiles (loaded elsewhere);
   // only buildings, landmarks, trees, lamps and life are added, standing on `baseY`.
-  constructor({ scene, collision, data, location, hybrid = false, baseY = 0 }) {
+  constructor({ scene, collision, data, location, hybrid = false, baseY = 0, sunDir = new THREE.Vector3(0.3, 0.8, 0.4) }) {
     this.hybrid = hybrid;
     this.baseY = baseY;
     this.scene = scene;
@@ -366,59 +403,52 @@ export class OSMCity {
       collision.add(ground);
     }
 
-    // islands
-    const islandGeos = [];
-    for (const r of islands) {
-      const s = new THREE.Shape(r.map((p) => new THREE.Vector2(p.x, -p.z)));
-      const eg = new THREE.ExtrudeGeometry(s, { depth: 2.3, bevelEnabled: false });
-      eg.rotateX(-Math.PI / 2);
-      eg.translate(0, -2.1, 0);
-      islandGeos.push(eg);
-    }
-
-    // lake: water surface, embankment walls, bottom
-    const waterGeos = [], wallGeos = [], bottomGeos = [];
+    // lake: mirror-like jade water, stone embankment, granite kerb, grassy islets with reeds
+    const WATER_Y = -0.75;
+    this.waterLevel = WATER_Y;
+    const waterShapes = [], wallGeos = [], bottomGeos = [];
     for (const w of water) {
-      const s = new THREE.Shape(w.outer.map((p) => new THREE.Vector2(p.x, -p.z)));
-      for (const inn of w.inners) s.holes.push(new THREE.Path(inn.map((p) => new THREE.Vector2(p.x, -p.z))));
-      const wg = new THREE.ShapeGeometry(s);
-      wg.rotateX(-Math.PI / 2);
-      wg.translate(0, -0.75, 0);
-      scaleUV(wg, 1 / 18);
-      waterGeos.push(wg);
+      const sh = new THREE.Shape(w.outer.map((p) => new THREE.Vector2(p.x, -p.z)));
+      for (const inn of w.inners) sh.holes.push(new THREE.Path(inn.map((p) => new THREE.Vector2(p.x, -p.z))));
+      waterShapes.push(sh);
       const bg = new THREE.ShapeGeometry(new THREE.Shape(w.outer.map((p) => new THREE.Vector2(p.x, -p.z))));
       bg.rotateX(-Math.PI / 2);
       bg.translate(0, -2.6, 0);
       bottomGeos.push(bg);
-      // stone embankment (kè hồ): vertical wall along the shore
-      wallGeos.push(wallAlong(w.outer, -2.6, 0.02));
+      wallGeos.push(wallAlong(w.outer, -2.6, 0.12));
     }
-    if (waterGeos.length && !hybrid) {
-      this.waterNormal = waterNormalTexture();
-      this.waterNormal.repeat.set(1, 1);
-      const waterMat = new THREE.MeshPhysicalMaterial({
-        color: 0x2f5233, roughness: 0.12, metalness: 0.0, normalMap: this.waterNormal, normalScale: new THREE.Vector2(0.3, 0.3),
-        transparent: true, opacity: 0.96, envMapIntensity: 0.55, clearcoat: 0.25,
-      });
-      const waterMesh = new THREE.Mesh(mergeGeometries(waterGeos), waterMat);
-      waterMesh.receiveShadow = true;
-      waterMesh.userData.noCollide = true;
+    this.islets = [];
+    if (waterShapes.length && !hybrid) {
+      const waterMesh = buildLakeWater(waterShapes, WATER_Y, sunDir);
       group.add(waterMesh);
-      this.waterMesh = waterMesh;
+      this.water = waterMesh;
       const bottom = new THREE.Mesh(mergeGeometries(bottomGeos), new THREE.MeshStandardMaterial({ color: 0x2a3a26, roughness: 1 }));
       group.add(bottom);
       collision.add(bottom);
-      const stone = new THREE.MeshStandardMaterial({ color: 0x8e8a80, roughness: 0.9 });
-      const walls = new THREE.Mesh(mergeGeometries(wallGeos), stone);
+      const wallTex = stoneWallTexture();
+      const walls = new THREE.Mesh(mergeGeometries(wallGeos), new THREE.MeshStandardMaterial({ map: wallTex, roughness: 0.95 }));
       walls.receiveShadow = true;
       group.add(walls);
       collision.add(walls);
-    }
-    if (islandGeos.length && !hybrid) {
-      const isl = new THREE.Mesh(mergeGeometries(islandGeos.map((g) => g.toNonIndexed ? (g.index ? g.toNonIndexed() : g) : g)), new THREE.MeshStandardMaterial({ color: 0x6f7a5a, roughness: 1 }));
-      isl.receiveShadow = true;
-      group.add(isl);
-      collision.add(isl);
+      for (const w of water) group.add(buildShoreEdge(w.outer, WATER_Y));
+      waterMesh.hideInReflection.push(bottom, walls);
+      const isleGeos = [];
+      for (const r of islands) {
+        const isl = buildIslet(r, WATER_Y);
+        isleGeos.push(isl.geometry);
+        this.islets.push({ ring: r, height: isl.height });
+        let per = 0;
+        for (let i = 1; i < r.length; i++) per += Math.hypot(r[i].x - r[i - 1].x, r[i].z - r[i - 1].z);
+        group.add(buildReeds(r, WATER_Y, Math.min(400, Math.floor(per * 1.2))));
+      }
+      if (isleGeos.length) {
+        const gt = grassTexture();
+        const isle = new THREE.Mesh(mergeGeometries(isleGeos), new THREE.MeshStandardMaterial({ map: gt, vertexColors: true, roughness: 1 }));
+        isle.receiveShadow = true;
+        group.add(isle);
+        collision.add(isle);
+        waterMesh.hideInReflection.push(isle);
+      }
     }
 
     // ---- green areas ----
@@ -496,10 +526,13 @@ export class OSMCity {
     }
 
     // ---- buildings ----
-    const upperMats = [0, 1, 2].map((k) => new THREE.MeshStandardMaterial({ map: upperFacade(k), vertexColors: true, roughness: 0.88 }));
-    const shopMats = [0, 1, 2].map((k) => new THREE.MeshStandardMaterial({ map: shopFacade(k), vertexColors: true, roughness: 0.8 }));
-    const roofMat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.95 });
-    const upperGeos = [[], [], []], shopGeos = [[], [], []], roofGeos = [];
+    const W = { ground: baseY };
+    const upperMats = [0, 1, 2].map((k) => weathered(new THREE.MeshStandardMaterial({ map: upperFacade(k), vertexColors: true, roughness: 0.88 }), { ...W, strength: k === 2 ? 0.45 : 1 }));
+    const shopMats = [0, 1, 2].map((k) => weathered(new THREE.MeshStandardMaterial({ map: shopFacade(k), vertexColors: true, roughness: 0.8 }), { ...W, strength: 0.8 }));
+    const roofMat = weathered(new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.95 }), { ...W, roof: true });
+    const ledgeMat = weathered(new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.9 }), { ...W, strength: 1.1 });
+    const upperGeos = [[], [], []], shopGeos = [[], [], []], roofGeos = [], ledgeGeos = [];
+    const tanks = [];
     this.special = [];
     const FLOOR = 3.4, BAY = 4;
     for (const e of els) {
@@ -532,6 +565,19 @@ export class OSMCity {
         if (t.building === 'church') wallColor.set('#8a8580');
         const style = t.building === 'church' ? 0 : ['hotel', 'office', 'commercial', 'apartments'].includes(t.building) && height > 18 ? 2 : (h0 * 7) % 1 < 0.5 ? 1 : 0;
         const groundH = Math.min(FLOOR + 0.4, height);
+        // older facades: a protruding moulded ledge at every floor line and a parapet cap on top
+        if (style !== 2 && height < 40) {
+          const ledgeCol = wallColor.clone().lerp(_c.set(0xffffff), 0.25);
+          for (let y = groundH; y < height - 0.5; y += FLOOR) ledgeGeos.push(paint(ledgeRing(pts, y - 0.1, 0.16, 0.22), ledgeCol));
+          ledgeGeos.push(paint(ledgeRing(pts, height - 0.18, 0.12, 0.3), ledgeCol));
+          // stainless rooftop water tank (bồn inox), on most Hanoi houses
+          if (style === 1 && (h0 * 31) % 1 < 0.6 && Math.abs(polyArea(pts)) > 25) {
+            let cx = 0, cz = 0;
+            for (const p of pts) { cx += p.x; cz += p.z; }
+            cx /= pts.length; cz /= pts.length;
+            if (pointInPoly(cx, cz, pts)) tanks.push({ x: cx, y: height, z: cz, rot: h0 * 6.28 });
+          }
+        }
         // in hybrid mode walls reach below the (slightly uneven) photographed ground
         const parts = [[hybrid ? -4 : 0, groundH, true]];
         if (height > groundH + 0.5) parts.push([groundH, height, false]);
@@ -575,6 +621,19 @@ export class OSMCity {
     upperGeos.forEach((g, k) => addMerged(g, upperMats[k]));
     shopGeos.forEach((g, k) => addMerged(g, shopMats[k]));
     addMerged(roofGeos, roofMat);
+    addMerged(ledgeGeos, ledgeMat);
+    if (tanks.length) {
+      const tankGeo = mergeGeometries([
+        new THREE.CylinderGeometry(0.55, 0.55, 1.7, 16).rotateZ(Math.PI / 2).translate(0, 1.05, 0),
+        new THREE.BoxGeometry(1.5, 0.5, 0.9).translate(0, 0.25, 0),
+      ].map(nonIdx));
+      const tm = new THREE.InstancedMesh(tankGeo, new THREE.MeshStandardMaterial({ color: 0xd9dcdf, metalness: 0.85, roughness: 0.32 }), tanks.length);
+      const mt = new THREE.Matrix4(), qq = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), pp = new THREE.Vector3();
+      tanks.forEach((t, k) => { mt.compose(pp.set(t.x, t.y, t.z), qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.rot), one); tm.setMatrixAt(k, mt); });
+      tm.castShadow = true;
+      tm.userData.noCollide = true;
+      group.add(tm);
+    }
     group.add(bgroup);
     collision.add(bgroup);
 
@@ -622,9 +681,26 @@ export class OSMCity {
         for (let s = acc; s < L; s += 11) {
           const px = a.x + (b.x - a.x) * s / L, pz = a.z + (b.z - a.z) * s / L;
           if (rnd() < 0.55) this.willows.push({ x: px + nx * 1.6, z: pz + nz * 1.6, lean: Math.atan2(-nx, -nz) });
-          if (rnd() < 0.6) trees.push({ x: px + nx * (7 + rnd() * 6), z: pz + nz * (7 + rnd() * 6) });
+          if (rnd() < 0.6) trees.push({ x: px + nx * (7 + rnd() * 6), z: pz + nz * (7 + rnd() * 6), old: rnd() < 0.3 });
+          // old lộc vừng / si trunks leaning out over the water
+          else if (rnd() < 0.5) trees.push({ x: px + nx * 3, z: pz + nz * 3, lean: Math.atan2(-nx, -nz) });
         }
         acc = ((acc - L) % 11 + 11) % 11;
+      }
+    }
+    // islets are wooded (Gò Rùa, Ngọc Sơn): keep clear of the buildings on them
+    for (const isl of this.islets) {
+      const r = isl.ring;
+      const area = Math.abs(polyArea(r));
+      let bx0 = Infinity, bx1 = -Infinity, bz0 = Infinity, bz1 = -Infinity;
+      for (const p of r) { bx0 = Math.min(bx0, p.x); bx1 = Math.max(bx1, p.x); bz0 = Math.min(bz0, p.z); bz1 = Math.max(bz1, p.z); }
+      const n = Math.min(40, Math.max(2, Math.floor(area / 90)));
+      for (let k = 0, tries = 0; k < n && tries < n * 10; tries++) {
+        const x = bx0 + rnd() * (bx1 - bx0), z = bz0 + rnd() * (bz1 - bz0);
+        if (!pointInPoly(x, z, r) || distRing(x, z, r) < 1.5) continue;
+        if (this.special.some((sp) => sp.pts.some((p) => Math.hypot(p.x - x, p.z - z) < 6))) continue;
+        trees.push({ x, z, y: isl.height(x, z), island: true, old: area > 1500 && rnd() < 0.35 });
+        k++;
       }
     }
     // keep trees off roads
@@ -635,9 +711,10 @@ export class OSMCity {
       }
       return true;
     };
-    this.treePts = trees.filter((p) => roadClear(p.x, p.z) && !this.isWater(p.x, p.z));
+    this.treePts = trees.filter((p) => p.island || (roadClear(p.x, p.z) && !this.isWater(p.x, p.z)));
     this.willows = this.willows.filter((p) => roadClear(p.x, p.z));
-    group.add(buildTrees(this.treePts, this.willows));
+    const treeGroup = buildRealTrees(this.treePts, this.willows);
+    group.add(treeGroup);
 
     // ---- street lamps along major roads ----
     const lampPts = [];
@@ -811,10 +888,8 @@ export class OSMCity {
   }
 
   update(dt) {
-    if (this.waterNormal) {
-      this.waterNormal.offset.x += dt * 0.004;
-      this.waterNormal.offset.y += dt * 0.0025;
-    }
+    windUniform.value += dt;
+    if (this.water) this.water.material.uniforms.time.value += dt * 0.35;
   }
 
   dispose() {
@@ -835,6 +910,65 @@ function distSeg(x, z, a, b) {
   let t = ((x - a.x) * vx + (z - a.z) * vz) / L2;
   t = Math.max(0, Math.min(1, t));
   return Math.hypot(a.x + vx * t - x, a.z + vz * t - z);
+}
+// a moulded band running round a footprint, standing proud of the wall by `out` metres
+function ledgeRing(pts, y, out, h) {
+  const pos = [];
+  const n = pts.length;
+  for (let i = 0; i < n; i++) {
+    const a = pts[i], b = pts[(i + 1) % n];
+    const L = Math.hypot(b.x - a.x, b.z - a.z);
+    if (L < 0.3) continue;
+    let nx = -(b.z - a.z) / L, nz = (b.x - a.x) / L;
+    const mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2;
+    if (pointInPoly(mx + nx * 0.3, mz + nz * 0.3, pts)) { nx = -nx; nz = -nz; }
+    const ax = a.x + nx * out, az = a.z + nz * out, bx = b.x + nx * out, bz = b.z + nz * out;
+    const y0 = y, y1 = y + h;
+    // outer face, top, bottom (winding chosen so each faces away from the wall)
+    const quads = [
+      [[ax, y0, az], [bx, y0, bz], [bx, y1, bz], [ax, y1, az]],
+      [[a.x, y1, a.z], [ax, y1, az], [bx, y1, bz], [b.x, y1, b.z]],
+      [[a.x, y0, a.z], [b.x, y0, b.z], [bx, y0, bz], [ax, y0, az]],
+    ];
+    for (const q of quads) for (const k of [0, 1, 2, 0, 2, 3]) pos.push(...q[k]);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  return fixWinding(g);
+}
+// make every triangle's normal point away from the footprint centre line (cheap heuristic:
+// outer faces point outward horizontally, top faces up, bottom faces down)
+function fixWinding(g) {
+  const p = g.attributes.position.array;
+  const v0 = new THREE.Vector3(), v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), nn = new THREE.Vector3();
+  for (let i = 0; i < p.length; i += 18) {
+    // the first triangle of each quad decides; quads come in order outer, top, bottom
+    const kind = (i / 18) % 3;
+    v0.fromArray(p, i); v1.fromArray(p, i + 3); v2.fromArray(p, i + 6);
+    nn.subVectors(v1, v0).cross(v2.clone().sub(v0));
+    let flip = false;
+    if (kind === 1) flip = nn.y < 0;
+    else if (kind === 2) flip = nn.y > 0;
+    else {
+      // outer face: normal should point from the wall edge towards the offset edge
+      const qa = new THREE.Vector3().fromArray(p, i + 18 + 3); // top quad: vertex 1 = offset point a'
+      const qw = new THREE.Vector3().fromArray(p, i + 18);     // top quad: vertex 0 = wall point a
+      const outDir = qa.sub(qw);
+      flip = nn.x * outDir.x + nn.z * outDir.z < 0;
+    }
+    if (flip) for (let t = 0; t < 2; t++) {
+      const o = i + t * 9;
+      for (let j = 0; j < 3; j++) { const tmp = p[o + 3 + j]; p[o + 3 + j] = p[o + 6 + j]; p[o + 6 + j] = tmp; }
+    }
+  }
+  g.attributes.position.needsUpdate = true;
+  g.computeVertexNormals();
+  return g;
+}
+function distRing(x, z, r) {
+  let d = Infinity;
+  for (let i = 1; i < r.length; i++) d = Math.min(d, distSeg(x, z, r[i - 1], r[i]));
+  return d;
 }
 function scaleUV(geo, s) {
   const uv = geo.attributes.uv;
@@ -862,42 +996,6 @@ function wallAlong(ring, y0, y1) {
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  return g;
-}
-
-function buildTrees(trees, willows) {
-  const g = new THREE.Group();
-  const mtx = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), col = new THREE.Color();
-  // big tropical shade trees (xà cừ / lộc vừng look): tall trunk, wide layered crown
-  const trunkGeo = new THREE.CylinderGeometry(0.22, 0.38, 8, 7).translate(0, 2, 0); // 2 m buried: no floating on uneven ground
-  const crownGeo = new THREE.IcosahedronGeometry(2.4, 1);
-  const trunks = new THREE.InstancedMesh(trunkGeo, new THREE.MeshStandardMaterial({ color: 0x5a4a3c, roughness: 1 }), trees.length);
-  const crowns = new THREE.InstancedMesh(crownGeo, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, flatShading: true }), trees.length * 4);
-  trees.forEach((t, k) => {
-    const sc = 0.8 + rnd() * 0.7;
-    mtx.compose(p.set(t.x, 0, t.z), q.setFromEuler(new THREE.Euler((rnd() - 0.5) * 0.1, rnd() * 6, (rnd() - 0.5) * 0.1)), s.set(sc, sc * (0.9 + rnd() * 0.4), sc));
-    trunks.setMatrixAt(k, mtx);
-    for (let l = 0; l < 4; l++) {
-      const cs = sc * (0.75 + rnd() * 0.6);
-      mtx.compose(p.set(t.x + (rnd() - 0.5) * 3.2 * sc, (6.2 + rnd() * 2.6) * sc, t.z + (rnd() - 0.5) * 3.2 * sc), q.setFromEuler(new THREE.Euler(rnd() * 3, rnd() * 3, 0)), s.set(cs * 1.2, cs * 0.8, cs * 1.2));
-      crowns.setMatrixAt(k * 4 + l, mtx);
-      crowns.setColorAt(k * 4 + l, col.setHSL(0.24 + (rnd() - 0.5) * 0.06, 0.45, 0.2 + rnd() * 0.1));
-    }
-  });
-  // weeping willows (liễu) leaning over the water
-  const wTrunk = new THREE.CylinderGeometry(0.15, 0.3, 6, 6).translate(0, 1, 0).rotateX(0.25);
-  const wCrown = new THREE.ConeGeometry(2.4, 5.5, 9, 1, true).translate(0, 2.2, 0.9);
-  const wt = new THREE.InstancedMesh(wTrunk, trunks.material, willows.length);
-  const wc = new THREE.InstancedMesh(wCrown, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, side: THREE.DoubleSide }), willows.length);
-  willows.forEach((t, k) => {
-    const sc = 0.85 + rnd() * 0.4;
-    mtx.compose(p.set(t.x, 0, t.z), q.setFromEuler(new THREE.Euler(0, t.lean, 0)), s.set(sc, sc, sc));
-    wt.setMatrixAt(k, mtx);
-    mtx.compose(p.set(t.x, 0, t.z), q.setFromEuler(new THREE.Euler(0, t.lean, 0)), s.set(sc, sc * (0.9 + rnd() * 0.3), sc));
-    wc.setMatrixAt(k, mtx);
-    wc.setColorAt(k, col.setHSL(0.22 + rnd() * 0.04, 0.5, 0.3 + rnd() * 0.1));
-  });
-  for (const m of [trunks, crowns, wt, wc]) { m.castShadow = true; m.receiveShadow = true; m.userData.noCollide = true; g.add(m); }
   return g;
 }
 

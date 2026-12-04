@@ -106,12 +106,19 @@ for (const p of PRESETS) {
   o.textContent = p.name;
   presetSel.appendChild(o);
 }
-// Token can live in .env.local (gitignored): VITE_CESIUM_ION_TOKEN=eyJ...  or  VITE_GOOGLE_MAPS_API_KEY=AIza...
+// The game's own token, set once in .env.local (gitignored): VITE_CESIUM_ION_TOKEN=eyJ...
+// Players never enter a key; without a token the Google 3D tab is simply disabled.
 const envToken = (import.meta.env.VITE_CESIUM_ION_TOKEN || import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '').trim();
-$('apiKey').value = envToken || localStorage.getItem('rc_api_key') || '';
+localStorage.removeItem('rc_api_key');
+if (!envToken) {
+  const rb = document.querySelector('.tab[data-tab=real]');
+  rb.disabled = true;
+  rb.title = 'Chưa cấu hình token cho bản build này';
+}
 presetSel.value = localStorage.getItem('rc_preset') || PRESETS[0].id;
 $('quality').value = localStorage.getItem('rc_quality') || '10';
-let tab = localStorage.getItem('rc_tab') || (envToken ? 'real' : 'osm');
+let tab = localStorage.getItem('rc_tab') || 'osm';
+if (tab === 'real' && !envToken) tab = 'osm';
 function setTab(t) {
   tab = t;
   document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === t));
@@ -121,7 +128,6 @@ function setTab(t) {
 }
 setTab(tab);
 document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => setTab(b.dataset.tab)));
-$('keyHelpBtn').addEventListener('click', (e) => { e.preventDefault(); $('keyHelp').classList.toggle('hidden'); });
 
 function showError(msg) {
   if (!$('realError')) return;
@@ -134,8 +140,7 @@ $('playBtn').addEventListener('click', () => {
   audio.start();
   localStorage.setItem('rc_tab', tab);
   if (tab === 'offline') { startOffline(); return; }
-  const key = $('apiKey').value.trim();
-  if (tab === 'real' && !key) { showError('Cần token để tải ảnh 3D thật. Cách miễn phí: đăng ký <b>ion.cesium.com</b> (không cần thẻ) và dán <i>Default Token</i> vào đây. Hoặc chọn tab <b>Bản đồ thật</b> để chơi ngay không cần gì.'); return; }
+  const key = envToken;
   let loc = null;
   const url = $('mapsUrl').value.trim();
   if (url) {
@@ -146,8 +151,8 @@ $('playBtn').addEventListener('click', () => {
   }
   showError('');
   localStorage.setItem('rc_preset', presetSel.value);
-  if (tab === 'osm') { startOSM(loc); return; }
-  localStorage.setItem('rc_api_key', key);
+  // Places with their own hand-built scene (Hồ Gươm) never use satellite imagery.
+  if (tab === 'osm' || loc.handBuilt) { startOSM(loc); return; }
   localStorage.setItem('rc_quality', $('quality').value);
   startReal(loc, key, +$('quality').value);
 });
@@ -259,8 +264,8 @@ function updateLoading(dt) {
 
 function failReal(err) {
   let msg = `Không tải được bản đồ 3D (${String(err).slice(0, 160)}).`;
-  if (/^eyJ/.test($('apiKey').value.trim()) && /40[013]/.test(err)) {
-    msg = 'Cesium ion từ chối token (lỗi 401/403). Kiểm tra token đúng là <i>Default Token</i> và tài khoản ion đã thêm asset <b>Google Photorealistic 3D Tiles</b> (Asset Depot → tìm "Google Photorealistic" → Add to my assets).';
+  if (/^eyJ/.test(envToken) && /40[013]/.test(err)) {
+    msg = 'Cesium ion từ chối token của game (lỗi 401/403). Token trong .env.local cần còn hạn và tài khoản ion đã thêm asset <b>Google Photorealistic 3D Tiles</b>.';
   } else if (/40[03]/.test(err) || /API key|PERMISSION|denied/i.test(err)) {
     msg = 'Google từ chối API key (lỗi 400/403). Kiểm tra: key đúng, đã bật <b>Map Tiles API</b>, project đã bật billing, và giới hạn website của key cho phép <code>http://localhost:5173/*</code>.';
   } else if (/429/.test(err)) {
@@ -286,41 +291,13 @@ function terrainRelief(groundY) {
   return hi - lo;
 }
 
-async function spawnReal(groundY) {
-  const relief = terrainRelief(groundY);
-  if (relief < 15) {
-    // Flat imagery only: keep the photographed ground, add OSM buildings/landmarks/traffic on it.
-    state = 'loading-osm';
-    $('loadText').textContent = 'Khu này Google chỉ có ảnh vệ tinh — đang dựng toà nhà từ OpenStreetMap…';
-    let data = null;
-    try { data = await loadOSM(currentLocation, 750, (m) => { $('loadSub').textContent = m; }); } catch (e) { data = null; }
-    if (data && world) {
-      city = new OSMCity({ scene, collision, data, location: currentLocation, hybrid: true, baseY: groundY });
-      const sp = city.findSpawn(0, 0, -(currentLocation.heading || 0) * DEG);
-      const g = findStreetLevel(sp.x, sp.z, groundY + 40) || { y: groundY };
-      active = new Vehicle(scene, collision, { type: 'scooter', color: 0xd32f2f, position: new THREE.Vector3(sp.x, g.y, sp.z), yaw: sp.yaw });
-      vehicles.push(active);
-      const curb = currentLocation.driveLeft ? -3.2 : 3.2; // parked ahead at the kerb, not behind the camera
-      const back = new THREE.Vector3(sp.x + Math.sin(sp.yaw) * 9 - Math.cos(sp.yaw) * curb, g.y + 1, sp.z + Math.cos(sp.yaw) * 9 + Math.sin(sp.yaw) * curb);
-      vehicles.push(new Vehicle(scene, collision, { type: 'sedan', color: PAINTS[2], position: back, yaw: sp.yaw }));
-      vehicles.push(...spawnOSMTraffic(scene, collision, city, active.pos, 14, 30));
-      city.spawnPedestrians(55, active.pos);
-      player = new Character(scene, collision, active.pos.clone());
-      player.setVisible(false);
-      chase.yaw = sp.yaw;
-      chase.target.set(sp.x, g.y + 1.7, sp.z);
-      // the city now has real buildings: let the sun cast their shadows
-      renderer.shadowMap.enabled = true;
-      sun.castShadow = true;
-      sun.shadow.mapSize.set(2048, 2048);
-      Object.assign(sun.shadow.camera, { left: -90, bottom: -90, right: 90, top: 90, near: 1, far: 700 });
-      sun.shadow.bias = -0.0004;
-      sun.shadow.normalBias = 0.04;
-      scene.fog = new THREE.Fog(0xc9ccc4, 300, 3000);
-      beginPlay();
-      toast('Ảnh vệ tinh Google + toà nhà OpenStreetMap', 4);
-      return;
-    }
+function spawnReal(groundY) {
+  // Google has only flat satellite imagery here (most of Vietnam): a photo seen from above
+  // looks wrong at street level, so build the place from the street map instead.
+  if (terrainRelief(groundY) < 15) {
+    const loc = currentLocation;
+    startOSM(loc);
+    return;
   }
   spawnRealPlain(groundY);
 }
@@ -379,7 +356,7 @@ async function startOSM(loc) {
   $('loadBar').style.width = '55%';
   $('loadSub').textContent = `Đang dựng ${data.elements?.length || 0} đối tượng bản đồ…`;
   await new Promise((r) => setTimeout(r, 30));
-  city = new OSMCity({ scene, collision, data, location: loc });
+  city = new OSMCity({ scene, collision, data, location: loc, sunDir: sun.userData.dir });
   $('loadBar').style.width = '90%';
   await new Promise((r) => setTimeout(r, 30));
   const prefYaw = -(loc.heading || 0) * DEG;
