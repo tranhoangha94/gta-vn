@@ -639,6 +639,15 @@ export class OSMCity {
     group.add(bgroup);
     collision.add(bgroup);
 
+    // Tượng đài Lý Thái Tổ: not drawn in OSM, it stands where the two paved paths of the park cross
+    {
+      const c = P({ lat: 21.0275302, lon: 105.8542091 });
+      if (Math.abs(c.x) < 3000 && Math.abs(c.z) < 3000) {
+        const pts = [];
+        for (let i = 0; i < 8; i++) pts.push({ x: c.x + Math.cos(i * Math.PI / 4) * 6.5, z: c.z + Math.sin(i * Math.PI / 4) * 6.5 });
+        this.special.push({ kind: 'lyThaiTo', pts, center: c });
+      }
+    }
     // ---- landmarks (Hoan Kiem: Turtle Tower, The Huc bridge, Ngoc Son temple…) ----
     const lm = buildLandmarks(this);
     group.add(lm.group, lm.colliders);
@@ -720,6 +729,12 @@ export class OSMCity {
     // tree trunks in a 16 m grid, for bumping people and cars off them
     this.trunkGrid = new Map();
     for (const t of treeGroup.userData.trunks) {
+      const k = `${Math.floor(t.x / 16)},${Math.floor(t.z / 16)}`;
+      if (!this.trunkGrid.has(k)) this.trunkGrid.set(k, []);
+      this.trunkGrid.get(k).push(t);
+    }
+    for (const sp of this.special) if (sp.kind === 'lyThaiTo') {   // the statue's pedestal blocks like a trunk
+      const t = { x: sp.center.x, z: sp.center.z, r: 2.4 };
       const k = `${Math.floor(t.x / 16)},${Math.floor(t.z / 16)}`;
       if (!this.trunkGrid.has(k)) this.trunkGrid.set(k, []);
       this.trunkGrid.get(k).push(t);

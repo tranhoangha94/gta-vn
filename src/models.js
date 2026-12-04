@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { registerRider } from './crowd.js';
 
 // Collapse a group's direct mesh children into one mesh per material (fewer draw calls).
 function mergeByMaterial(group) {
@@ -388,6 +389,7 @@ export function createScooterModel(color = 0xb0151e) {
   const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.14, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.6), new THREE.MeshStandardMaterial({ color: [0xf5f5f5, 0x1e5aa8, 0xd32f2f, 0x222222, 0xf2c200][Math.floor(Math.random() * 5)], roughness: 0.4 }));
   helmet.position.set(0, 1.67, -0.3);
   body.add(helmet);
+  registerRider(body, rider, helmet);   // swapped for a scanned person once they load
 
   const wheels = [];
   const tireGeo = new THREE.CylinderGeometry(0.24, 0.24, 0.1, 20).rotateZ(Math.PI / 2);

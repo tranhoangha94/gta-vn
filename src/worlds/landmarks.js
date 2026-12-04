@@ -136,6 +136,11 @@ export function buildLandmarks(city) {
         t.add(m);
       });
       if (isl) group.add(grassLawn(isl, o));
+    } else if (sp.kind === 'lyThaiTo') {
+      const st = buildLyThaiTo();
+      st.position.set(sp.center.x, 0.12, sp.center.z);
+      st.rotation.y = Math.PI / 2;   // faces west, across Đinh Tiên Hoàng to the lake (world +X is west)
+      colliders.add(st);
     } else if (sp.kind === 'temple') {
       const t = new THREE.Group();
       const wallH = 3.6;
@@ -574,4 +579,83 @@ function oldTileTex() {
   t.colorSpace = THREE.SRGBColorSpace;
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   return t;
+}
+
+// Tượng đài Lý Thái Tổ: a bronze emperor in court robes and the flat-topped crown, the scroll of the
+// Chiếu dời đô in his right hand and his left hand held out open, on a granite pedestal above a stepped
+// plaza. Built by hand (no free model of it can be downloaded). Faces local +Z.
+function buildLyThaiTo() {
+  const g = new THREE.Group();
+  const granite = new THREE.MeshStandardMaterial({ map: plasterTex('#8d8a84', false), roughness: 0.8 });
+  const paving = new THREE.MeshStandardMaterial({ color: 0x9b968c, roughness: 0.9 });
+  const bronze = new THREE.MeshStandardMaterial({ color: 0x7a5530, metalness: 0.75, roughness: 0.38 });
+  const box = (w, h, d, m, x, y, z) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y, z); g.add(b); return b; };
+  // stepped plaza
+  [[13, 0.3], [10.6, 0.3], [8.4, 0.3]].forEach(([w, h], i) => box(w, h, w, paving, 0, 0.15 + i * 0.3, 0));
+  // pedestal: plinth, die, cornice
+  box(4.2, 0.6, 4.2, granite, 0, 1.2, 0);
+  box(3.4, 2.6, 3.4, granite, 0, 2.8, 0);
+  box(3.9, 0.35, 3.9, granite, 0, 4.25, 0);
+  const base = 4.42;   // top of the pedestal
+
+  const fig = new THREE.Group();
+  fig.position.y = base;
+  g.add(fig);
+  const put = (geo, x, y, z) => { const m = new THREE.Mesh(geo, bronze); m.position.set(x, y, z); fig.add(m); return m; };
+  const limb = (a, b, r0, r1) => {
+    const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b), L = A.distanceTo(B);
+    const m = put(new THREE.CylinderGeometry(r1, r0, L, 12), 0, 0, 0);
+    m.position.copy(A).add(B).multiplyScalar(0.5);
+    m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), B.sub(A).normalize());
+    return m;
+  };
+  // bronze plinth slab under the feet
+  put(new THREE.BoxGeometry(2.3, 0.25, 1.9), 0, 0.12, 0);
+  // long robe, flaring to the hem, a little deeper in front than behind
+  const robe = put(new THREE.LatheGeometry([
+    [0, 0.25], [1.0, 0.25], [1.02, 0.45], [0.92, 1.2], [0.78, 2.0], [0.62, 2.7], [0.58, 3.05], [0.66, 3.6], [0.78, 4.15], [0.6, 4.4], [0.25, 4.55], [0, 4.56],
+  ].map(([r, y]) => new THREE.Vector2(r, y)), 36), 0, 0, 0);
+  robe.scale.set(1.08, 1, 0.82);
+  // front apron panel and the belt
+  const apron = put(new THREE.BoxGeometry(0.75, 2.5, 0.12), 0, 1.65, 0.72);
+  apron.rotation.x = -0.12;
+  const belt = put(new THREE.TorusGeometry(0.6, 0.07, 8, 32), 0, 3.05, 0);
+  belt.rotation.x = Math.PI / 2; belt.scale.set(1.08, 0.82, 1);
+  put(new THREE.BoxGeometry(0.5, 0.42, 0.1), 0, 3.0, 0.53);   // belt plaque
+  // shoes peeping out under the hem
+  for (const sx of [-1, 1]) put(new THREE.BoxGeometry(0.32, 0.22, 0.55), sx * 0.3, 0.36, 0.78);
+  // collar, neck, head, beard
+  put(new THREE.TorusGeometry(0.3, 0.08, 8, 24), 0, 4.45, 0.04).rotation.x = Math.PI / 2;
+  put(new THREE.CylinderGeometry(0.18, 0.2, 0.3, 12), 0, 4.62, 0);
+  const head = put(new THREE.SphereGeometry(0.34, 20, 16), 0, 4.98, 0.02);
+  head.scale.set(0.92, 1.12, 1);
+  put(new THREE.ConeGeometry(0.16, 0.42, 10), 0, 4.66, 0.24).rotation.x = Math.PI;   // beard
+  put(new THREE.BoxGeometry(0.36, 0.05, 0.06), 0, 4.9, 0.33);   // moustache
+  put(new THREE.BoxGeometry(0.08, 0.12, 0.1), 0, 4.98, 0.35);   // nose
+  for (const sx of [-1, 1]) put(new THREE.SphereGeometry(0.07, 8, 6), sx * 0.32, 4.98, 0);   // ears
+  // crown: a cap with the flat board (mũ bình thiên) on top
+  put(new THREE.CylinderGeometry(0.33, 0.35, 0.38, 20), 0, 5.32, 0);
+  put(new THREE.BoxGeometry(0.62, 0.06, 0.8), 0, 5.54, 0.02);
+  put(new THREE.BoxGeometry(0.06, 0.1, 0.06), 0, 5.6, 0.02);
+  // right arm (−X): elbow at the side, hand at the chest holding the rolled edict upright
+  limb([-0.72, 4.2, 0], [-0.86, 3.4, 0.12], 0.2, 0.18);
+  limb([-0.86, 3.4, 0.12], [-0.42, 3.72, 0.62], 0.17, 0.12);
+  put(new THREE.SphereGeometry(0.12, 10, 8), -0.4, 3.74, 0.66);
+  const scroll = put(new THREE.CylinderGeometry(0.09, 0.09, 1.0, 12), -0.38, 4.05, 0.7);
+  scroll.rotation.z = 0.25;
+  // wide sleeve hanging from the right forearm
+  const sl = put(new THREE.ConeGeometry(0.42, 1.6, 16, 1, true), -0.82, 2.95, 0.28);
+  sl.material = bronze; sl.rotation.z = -0.15; sl.scale.z = 0.6;
+  // left arm (+X): reaching forward and out, palm open and up
+  limb([0.72, 4.2, 0], [0.92, 3.45, 0.1], 0.2, 0.18);
+  limb([0.92, 3.45, 0.1], [1.25, 3.55, 0.78], 0.17, 0.12);
+  const palm = put(new THREE.BoxGeometry(0.22, 0.07, 0.3), 1.3, 3.56, 0.92);
+  palm.rotation.set(0.1, -0.4, -0.25);
+  for (let i = 0; i < 4; i++) put(new THREE.BoxGeometry(0.045, 0.045, 0.2), 1.22 + i * 0.05, 3.57, 1.12 - i * 0.02).rotation.y = -0.4;
+  const sl2 = put(new THREE.ConeGeometry(0.4, 1.4, 16, 1, true), 1.02, 3.0, 0.38);
+  sl2.rotation.z = 0.2; sl2.scale.z = 0.6;
+  for (const m of [sl, sl2]) m.material = new THREE.MeshStandardMaterial({ color: 0x7a5530, metalness: 0.75, roughness: 0.38, side: THREE.DoubleSide });
+
+  g.traverse((m) => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
+  return g;
 }
