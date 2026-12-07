@@ -816,7 +816,12 @@ export class OSMCity {
         acc = ((acc - L) % 30 + 30) % 30;
       }
     }
-    group.add(buildLamps(lampPts.filter((p) => !this.isWater(p.x, p.z))));
+    // a lamp set off one road can land in the middle of another (junctions, dual carriageways,
+    // squares): keep only those that stand clear of every carriageway and of the landmark clearings
+    const onRoad = (x, z) => this.driveWays.some((wy) => wy.pts.some((p, i) => i > 0 && distSeg(x, z, wy.pts[i - 1], p) < wy.width / 2 + 0.3));
+    const lampClear = this.treeClear || [];
+    group.add(buildLamps(lampPts.filter((p) => !this.isWater(p.x, p.z) && !onRoad(p.x, p.z)
+      && !lampClear.some((c) => Math.hypot(p.x - c.x, p.z - c.z) < c.r))));
 
     buildBVH(group);
     group.position.y = baseY;

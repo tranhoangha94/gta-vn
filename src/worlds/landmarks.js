@@ -827,6 +827,7 @@ function buildShoreEntrance(city, land, ox, oz, pen) {
   clr(0, zi, 6);
   clr(dx0, dz, 4);
   clr(-side * (hw + 2.2), sg - 3.0, 2.5);
+  clr(0, 0, 11);   // nothing grows at the bridge foot: the bridge is seen clear from the shore
   return g;
 }
 
