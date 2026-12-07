@@ -746,24 +746,10 @@ function buildShoreEntrance(city, land, ox, oz, pen) {
   let sg = pz + 10;
   for (let z = Math.max(8, pz - 4); z < pz + 40; z += 0.5) { if (nearRoad(0, z)) { sg = z - 1.2; break; } sg = z; }
 
-  const dn = buildDaiNghien(m);
-  dn.position.z = 2.4;
-  g.add(dn);
-  // flanking walls of Đài Nghiên with the dragon (left) and tiger (right) boards facing the courtyard
-  for (const sx of [1, -1]) {
-    const w = new THREE.Mesh(new THREE.BoxGeometry(3.4, 2.6, 0.5), m.wall);
-    w.position.set(sx * (2.6 + 1.7), 1.3, 2.4);
-    const cap = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.18, 0.8), m.roofFlat);
-    cap.position.set(sx * (2.6 + 1.7), 2.68, 2.4);
-    const bd = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.5), boardPanel(sx > 0 ? '虎' : '龍'));
-    bd.position.set(sx * (2.6 + 1.7), 1.45, 2.4 + 0.26);
-    g.add(w, cap, bd);
-  }
-
-  // two temple-style gates in a row, joined by side walls into a narrow forecourt no wider than the
-  // gates: the outer one on the pavement is where tickets are sold, the inner one opens onto the
-  // garden where Tháp Bút and Đài Nghiên stand, outside the walls
-  const CL = 7.5, zi = sg - CL, hw = 6.1;
+  // a narrow walled walk from the outer (ticket) gate to the inner gate at the bridge head, both in
+  // temple style; Tháp Bút on its rock hill and the Đài Nghiên arch stand outside the walls beside it
+  const zi = 2.4;
+  const hw = Math.max(2.6, Math.min(3.4, Math.abs(px) - 6.4));
   const gate = buildNgocSonGate(m);
   gate.position.z = sg;
   const inner = buildNgocSonGate(m);
@@ -771,27 +757,43 @@ function buildShoreEntrance(city, land, ox, oz, pen) {
   inner.scale.setScalar(0.85);
   g.add(gate, inner);
   const booth = ticketBooth(m);
-  booth.position.set(-side * 4.2, 0, sg - 2.6);
-  booth.rotation.y = -side * Math.PI / 2;   // window towards the path
+  booth.position.set(-side * (hw + 2.2), 0, sg - 3.0);
+  booth.rotation.y = -side * Math.PI / 2;
   g.add(booth);
 
   const tower = buildPenTower(m, -side);
   tower.position.set(px, 0, pz);
   g.add(tower);
 
+  // Đài Nghiên outside the wall on the tower side, near the bridge head, on dry land
+  const dx0 = side * (hw + 4.2);
+  let dz = 9;
+  for (let z = 7; z < pz - 9; z += 0.5) {
+    if (![[-1.6, -1.2], [1.6, -1.2], [-1.6, 1.2], [1.6, 1.2]].some(([ex, ez]) => { const w = toWorld(dx0 + ex, z + ez); return city.isWater(w.x, w.z); })) { dz = z; break; }
+  }
+  const dn = buildDaiNghien(m);
+  dn.position.set(dx0, 0, dz);
+  g.add(dn);
+
   // stone-paved path from the outer gate to the bridge
-  const path = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.06, Math.max(1, sg - 2.4)), m.paving);
-  path.position.set(0, 0.03, (sg + 2.4) / 2);
+  const path = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.06, Math.max(1, sg - zi)), m.paving);
+  path.position.set(0, 0.03, (sg + zi) / 2);
   g.add(path);
 
-  // forecourt side walls between the two gates
+  // the walls along both sides of the walk, between the two gates
   const wallGeos = [], capGeos = [];
   for (const sx of [1, -1]) {
-    const x = sx * hw * 0.92;
-    wallGeos.push(beam(new THREE.Vector3(x, 1.2, zi + 0.6), new THREE.Vector3(x, 1.2, sg - 0.6), 0.5, 2.4));
-    capGeos.push(beam(new THREE.Vector3(x, 2.48, zi + 0.4), new THREE.Vector3(x, 2.48, sg - 0.4), 0.8, 0.16));
+    const ax = sx * hw, az = zi + 0.8, bz = sg - 0.8;
+    const n = Math.max(1, Math.round((bz - az) / 1.5));
+    for (let i = 0; i < n; i++) {
+      const z0 = az + (bz - az) * i / n, z1 = az + (bz - az) * (i + 1) / n;
+      const mid = toWorld(ax, (z0 + z1) / 2);
+      if (city.isWater(mid.x, mid.z) || nearRoad(ax, (z0 + z1) / 2)) continue;
+      wallGeos.push(beam(new THREE.Vector3(ax, 0.85, z0), new THREE.Vector3(ax, 0.85, z1), 0.45, 1.7));
+      capGeos.push(beam(new THREE.Vector3(ax, 1.76, z0), new THREE.Vector3(ax, 1.76, z1), 0.72, 0.14));
+    }
   }
-  g.add(new THREE.Mesh(mergeGeometries(wallGeos), m.wall), new THREE.Mesh(mergeGeometries(capGeos), m.roofFlat));
+  if (wallGeos.length) g.add(new THREE.Mesh(mergeGeometries(wallGeos), m.wall), new THREE.Mesh(mergeGeometries(capGeos), m.roofFlat));
   g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
 
   // keep the park's trees off the path, the hill and the gates
@@ -801,8 +803,8 @@ function buildShoreEntrance(city, land, ox, oz, pen) {
   clr(px, pz, 7.5);
   clr(0, sg, 7);
   clr(0, zi, 6);
-  clr(0, sg - CL / 2, 6);
-  clr(0, 2.4, 6);
+  clr(dx0, dz, 4);
+  clr(-side * (hw + 2.2), sg - 3.0, 2.5);
   return g;
 }
 
