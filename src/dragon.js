@@ -193,6 +193,8 @@ export class Dragon {
     this.mixer = null;
     this.modelQuat = new THREE.Quaternion();
     this.bank = 0;
+    this.curl = 0;
+    this.bones = null;
     loadGLB('dragon.glb').then((gltf) => {
       if (!gltf) return;
       const root = gltf.scene;
@@ -204,9 +206,20 @@ export class Dragon {
         if (m.name === 'crestGold') { m.metalness = 0.9; m.roughness = 0.25; m.color.set(0xffb83a); }
         else { m.metalness = 0.55; m.roughness = 0.34; m.envMapIntensity = 1.4; }
       });
-      this.mixer = new THREE.AnimationMixer(root);
-      const clip = gltf.animations.find((a) => a.name === 'fly') || gltf.animations[0];
-      if (clip) this.mixer.clipAction(clip).play();
+      // The file's baked "fly" clip bends the spine side to side, like a fish. An Asian dragon swims
+      // through the air in vertical S-curves, so the 20 spine bones (sp00 at the chest, sp19 at the
+      // tail tip) are driven in undulate(); each bone's local X is the dragon's left-right axis.
+      this.bones = [];
+      for (let i = 0; i < 20; i++) {
+        const b = root.getObjectByName(`sp${String(i).padStart(2, '0')}`);
+        if (!b) { this.bones = []; break; }
+        this.bones.push({ bone: b, rest: b.quaternion.clone() });
+      }
+      if (!this.bones.length) {
+        this.mixer = new THREE.AnimationMixer(root);
+        const clip = gltf.animations.find((a) => a.name === 'fly') || gltf.animations[0];
+        if (clip) this.mixer.clipAction(clip).play();
+      }
       this.model = root;
       this.group.add(root);
       for (const c of this.procedural) c.visible = false;
@@ -222,13 +235,35 @@ export class Dragon {
     _b.crossVectors(this.dir, _a).normalize();
     _m.makeBasis(_a, _b, this.dir);
     _q.setFromRotationMatrix(_m);
-    // lean into turns
-    this.bank += (turn * 0.45 - this.bank) * Math.min(1, dt * 3);
+    // lean gently into turns and swing the whole body round slowly: a big dragon glides, it doesn't snap
+    this.bank += (turn * 0.32 - this.bank) * Math.min(1, dt * 1.8);
     _q.multiply(new THREE.Quaternion().setFromAxisAngle(_s.set(0, 0, 1), -this.bank));
-    if (dt === 0) this.modelQuat.copy(_q); else this.modelQuat.slerp(_q, Math.min(1, dt * 6));
+    if (dt === 0) this.modelQuat.copy(_q); else this.modelQuat.slerp(_q, Math.min(1, dt * 3.2));
     m.quaternion.copy(this.modelQuat);
     m.position.copy(this.pos).addScaledVector(_s.set(0, 0, 1).applyQuaternion(this.modelQuat), -MODEL_HEAD);
-    if (this.mixer) this.mixer.update(dt * (0.8 + this.speed / 45));
+    if (this.bones && this.bones.length) {
+      this.undulate(dt);
+      m.position.y += Math.sin(this.phase + 0.8) * 0.22;   // the whole dragon rides its own wave a little
+    } else if (this.mixer) this.mixer.update(dt * (0.8 + this.speed / 45));
+  }
+
+  // Vertical travelling wave from the shoulders to the tail: neck and head stay calm and level,
+  // the body flows in long S-curves that run backwards faster the faster it flies, and it curls a
+  // little into turns.
+  undulate(dt) {
+    this.phase += dt * (1.6 + this.speed * 0.055);
+    this.curl += (this.bank - this.curl) * Math.min(1, dt * 1.5);
+    const n = this.bones.length, ss = THREE.MathUtils.smoothstep;
+    const amp = 0.19 + Math.min(this.speed, 60) * 0.0012;
+    for (let i = 1; i < n; i++) {
+      const u = i / (n - 1);
+      const env = ss(u, 0.04, 0.3) * (0.8 + 0.25 * u);
+      const pitch = Math.sin(this.phase - i * 0.48) * amp * env;
+      const side = Math.sin(this.phase * 0.5 - i * 0.3) * 0.015 * env - this.curl * 0.09 * ss(u, 0.05, 0.5);
+      _e.set(pitch, 0, side);
+      const b = this.bones[i];
+      b.bone.quaternion.copy(b.rest).multiply(_q.setFromEuler(_e));
+    }
   }
 
   buildHead(goldDS, ivory) {
