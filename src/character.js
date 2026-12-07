@@ -41,7 +41,7 @@ export class Character {
 
   // moveDir: world-space horizontal desired direction (length 0..1)
   update(dt, moveDir, run, jump) {
-    const target = run ? 6.2 : 2.4;
+    const target = run ? 9.0 : 3.4;
     const desired = _d.copy(moveDir).multiplyScalar(target);
     const accel = this.onGround ? 14 : 3;
     this.vel.x += (desired.x - this.vel.x) * Math.min(1, dt * accel);

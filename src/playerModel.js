@@ -51,12 +51,12 @@ export class PlayerAvatar {
     this.blend += (speed - this.blend) * Math.min(1, dt * 8);
     const s = this.blend;
     const wMove = THREE.MathUtils.smoothstep(s, 0.15, 0.9);
-    const wRun = THREE.MathUtils.smoothstep(s, 2.6, 5.0);
+    const wRun = THREE.MathUtils.smoothstep(s, 4.0, 7.0);
     this.idle.setEffectiveWeight(1 - wMove);
     this.walk.setEffectiveWeight(wMove * (1 - wRun));
     this.run.setEffectiveWeight(wMove * wRun);
-    const walkTs = THREE.MathUtils.clamp(s / WALK_SPEED, 0.6, 1.8);
-    const runTs = THREE.MathUtils.clamp(s / RUN_SPEED, 0.8, 1.45);
+    const walkTs = THREE.MathUtils.clamp(s / WALK_SPEED, 0.6, 2.4);
+    const runTs = THREE.MathUtils.clamp(s / RUN_SPEED, 0.8, 2.5);
     this.walk.timeScale = airborne ? 0.2 : walkTs;
     this.run.timeScale = airborne ? 0.2 : runTs;
     this.mixer.update(dt);

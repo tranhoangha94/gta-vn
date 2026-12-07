@@ -538,6 +538,22 @@ export class OSMCity {
     const tanks = [];
     this.special = [];
     const FLOOR = 3.4, BAY = 4;
+    // landmarks built by hand in landmarks.js; other building outlines drawn inside them are dropped
+    const HAND = /Tháp Hòa Phong|Bưu điện Hà Nội|Tràng Tiền Plaza/i;
+    const handRings = [];
+    this.fountains = [];
+    for (const e of els) {
+      const t = e.tags || {};
+      if (t.building && HAND.test(t.name || '') && e.type === 'way' && e.geometry) handRings.push(e.geometry.map(P));
+      if (t.amenity === 'fountain') {
+        const g = e.geometry || (e.members || []).flatMap((m) => m.geometry || []);
+        if (g.length) {
+          const q = g.map(P);
+          const cx = q.reduce((a, p) => a + p.x, 0) / q.length, cz = q.reduce((a, p) => a + p.z, 0) / q.length;
+          this.fountains.push({ id: e.id, x: cx, z: cz, r: Math.max(...q.map((p) => Math.hypot(p.x - cx, p.z - cz))) });
+        }
+      }
+    }
     for (const e of els) {
       const t = e.tags || {};
       if (!t.building || t.building === 'roof' || t.building === 'bridge' || t.building === 'construction') continue;
@@ -556,6 +572,14 @@ export class OSMCity {
         if (t.landuse === 'religious') continue;
         if (t.min_height && this.bridges.some((b) => [b.pts[0], b.pts[b.pts.length - 1]].some((q) => pts.some((p) => Math.hypot(p.x - q.x, p.z - q.z) < 8)))) continue;
         if (t.amenity === 'restaurant' && /Thủy Tạ/i.test(name)) { this.special.push({ kind: 'thuyTa', pts, name }); continue; }
+        if (/Tháp Hòa Phong/i.test(name)) { this.special.push({ kind: 'hoaPhong', pts, name }); continue; }
+        if (t.historic === 'memorial' && /Cảm Tử/i.test(name)) { this.special.push({ kind: 'camTu', pts, name }); continue; }
+        if (/Bưu điện Hà Nội/i.test(name)) { this.special.push({ kind: 'postOffice', pts, name }); continue; }
+        if (/Tràng Tiền Plaza/i.test(name)) { this.special.push({ kind: 'trangTien', pts, name }); continue; }
+        {
+          const cx = pts.reduce((a, p) => a + p.x, 0) / pts.length, cz = pts.reduce((a, p) => a + p.z, 0) / pts.length;
+          if (handRings.some((r) => pointInPoly(cx, cz, r))) continue;
+        }
         if (t.building === 'temple' || t.building === 'shrine' || t.building === 'pagoda' || (t.amenity === 'place_of_worship' && t.religion !== 'christian')) {
           this.special.push({ kind: 'temple', pts, name }); continue;
         }
