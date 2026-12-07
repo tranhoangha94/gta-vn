@@ -98,15 +98,14 @@ function barkTexture() {
   return t;
 }
 
-// tileable ripple normal map (integer wave numbers => seamless). The waves run mostly across one
-// axis, like wind ripples on a sheltered lake, so at a distance they read as fine regular bands.
+// tileable ripple normal map (integer wave numbers => seamless)
 export function rippleNormalTexture() {
   const N = 256;
   const waves = [];
-  for (let i = 0; i < 34; i++) {
-    const f = 4 + Math.floor(rnd() * 30);
-    const a = (rnd() < 0.7 ? (rnd() - 0.5) * 0.9 : rnd() * Math.PI * 2);
-    waves.push({ kx: Math.round(Math.cos(a) * f), ky: Math.round(Math.sin(a) * f), amp: 1 / (1 + f * 0.45), ph: rnd() * 6.28 });
+  for (let i = 0; i < 28; i++) {
+    const f = 2 + Math.floor(rnd() * 22);
+    const a = rnd() * Math.PI * 2;
+    waves.push({ kx: Math.round(Math.cos(a) * f), ky: Math.round(Math.sin(a) * f), amp: 1 / (1 + f * 0.6), ph: rnd() * 6.28 });
   }
   const data = new Uint8Array(N * N * 4);
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
@@ -116,7 +115,7 @@ export function rippleNormalTexture() {
       const d = Math.cos(ph) * w.amp * 2 * Math.PI / N;
       dx += d * w.kx; dy += d * w.ky;
     }
-    const n = new THREE.Vector3(-dx * 2.2, -dy * 2.2, 1).normalize();
+    const n = new THREE.Vector3(-dx * 3.5, -dy * 3.5, 1).normalize();
     const i = (y * N + x) * 4;
     data[i] = (n.x * 0.5 + 0.5) * 255; data[i + 1] = (n.y * 0.5 + 0.5) * 255; data[i + 2] = (n.z * 0.5 + 0.5) * 255; data[i + 3] = 255;
   }
@@ -125,7 +124,6 @@ export function rippleNormalTexture() {
   t.magFilter = THREE.LinearFilter;
   t.minFilter = THREE.LinearMipmapLinearFilter;
   t.generateMipmaps = true;
-  t.anisotropy = 8;
   t.needsUpdate = true;
   return t;
 }
@@ -426,7 +424,7 @@ export function buildRealTrees(trees, willows, seed = 11) {
   return group;
 }
 
-// ---------- lake water: opaque milky jade, soft reflections of the shore ----------
+// ---------- lake water: opaque jade green, mirrors the shore ----------
 export function buildLakeWater(shapes, level, sunDir) {
   const geo = mergeGeometries(shapes.map((sh) => new THREE.ShapeGeometry(sh, 8)));
   const water = new Water(geo, {
@@ -434,54 +432,22 @@ export function buildLakeWater(shapes, level, sunDir) {
     textureHeight: 1024,
     waterNormals: rippleNormalTexture(),
     sunDirection: sunDir.clone().normalize(),
-    sunColor: 0xfff4e0,
-    waterColor: new THREE.Color(0x2e8f86),
-    distortionScale: 0.6,
-    size: 44,
+    sunColor: 0xfff1d6,
+    waterColor: new THREE.Color(0x3f5a2c),
+    distortionScale: 0.28,
+    size: 14,
     fog: true,
     alpha: 1,
   });
-  // Hồ Gươm is opaque jade, never a dark-blue mirror: the body colour carries most of the look,
-  // the shore and sky are mirrored softly on top of it (fresnel, capped), the ripples break the
-  // reflection into fine bands and the far water fades into a light jade-blue haze.
+  // Hồ Gươm water is opaque jade-olive: tint the mirror image green and keep part of the
+  // water's own colour even at grazing angles (a pure mirror reads as a white sheet of sky)
   const m = water.material;
-  m.uniforms.jadeDeep = { value: new THREE.Color(0x2b8378) };
-  m.uniforms.jadeLight = { value: new THREE.Color(0x479d8c) };
-  m.uniforms.hazeColor = { value: new THREE.Color(0x9cc8c4) };
-  const fs = m.fragmentShader;
-  const i0 = fs.indexOf('vec4 noise = getNoise');
-  const i1 = fs.indexOf('gl_FragColor = vec4( outgoingLight, alpha );') + 'gl_FragColor = vec4( outgoingLight, alpha );'.length;
-  m.fragmentShader = 'uniform vec3 jadeDeep;\nuniform vec3 jadeLight;\nuniform vec3 hazeColor;\n' + fs.slice(0, i0) + /* glsl */`
-    vec3 worldToEye = eye - worldPosition.xyz;
-    float dist = length(worldToEye);
-    vec3 eyeDirection = worldToEye / dist;
-    // ripples flatten out with distance (mip-level of the eye), keeping far water calm and banded
-    vec4 noise = getNoise(worldPosition.xz * size);
-    float calm = mix(1.6, 4.0, smoothstep(30.0, 400.0, dist));
-    vec3 n = normalize(noise.xzy * vec3(1.0, calm, 1.0));
-    float theta = clamp(dot(eyeDirection, n), 0.0, 1.0);
-    float fres = 0.06 + 0.94 * pow(1.0 - theta, 5.0);
-    float reflectance = clamp(fres * 1.1, 0.14, 0.55);
-    // soft, ripple-broken mirror image of the shore and sky
-    vec2 distortion = n.xz * (0.002 + 1.4 / dist) * distortionScale;
-    vec3 refl = texture2D(mirrorSampler, mirrorCoord.xy / mirrorCoord.w + distortion).rgb;
-    refl = mix(refl, refl * vec3(0.7, 0.96, 0.88), 0.5);
-    refl = min(refl, vec3(0.85));   // no white glare sheets from bright clouds   // seen through green water
-    // milky jade body: lighter where the surface faces the sky, a little sun-lit scatter
-    float up = clamp(n.y, 0.0, 1.0);
-    vec3 body = mix(jadeDeep, jadeLight, 0.35 + 0.65 * (1.0 - theta) * up);
-    body *= 0.75 + 0.35 * max(dot(sunDirection, n), 0.0);
-    body *= mix(0.78, 1.0, getShadowMask());
-    vec3 col = mix(body, refl, reflectance);
-    // shimmer: sharp sun glints plus soft sky sheen on ripple crests
-    vec3 h = normalize(sunDirection + eyeDirection);
-    float spec = pow(max(dot(n, h), 0.0), 220.0) * 2.5 + pow(max(dot(n, h), 0.0), 30.0) * 0.08;
-    col += sunColor * spec * getShadowMask();
-    col += vec3(0.05, 0.08, 0.08) * smoothstep(0.55, 1.0, noise.x * 0.5 + 0.5) * (1.0 - theta);
-    // light haze towards the far shore
-    col = mix(col, hazeColor, smoothstep(90.0, 650.0, dist) * 0.45);
-    gl_FragColor = vec4(col, alpha);`
-    + fs.slice(i1);
+  m.uniforms.reflTint = { value: new THREE.Color(0.64, 0.75, 0.55) };
+  m.fragmentShader = 'uniform vec3 reflTint;\n' + m.fragmentShader
+    .replace('float reflectance = rf0 + ( 1.0 - rf0 ) * pow( ( 1.0 - theta ), 5.0 );', 'float reflectance = min(0.85, rf0 + ( 1.0 - rf0 ) * pow( ( 1.0 - theta ), 5.0 ));')
+    // the blue sky is seen through milky lake water: grey most of its blue out before tinting it, so
+    // the lake keeps its pale, slightly algae-green colour under a clear sky
+    .replace('reflectionSample * 0.9', 'mix(reflectionSample, vec3(dot(reflectionSample, vec3(0.3, 0.55, 0.15))), 0.7) * reflTint * 1.25');
   m.needsUpdate = true;
   water.rotation.x = -Math.PI / 2;
   water.position.y = level;

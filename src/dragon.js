@@ -194,6 +194,7 @@ export class Dragon {
     this.modelQuat = new THREE.Quaternion();
     this.bank = 0;
     this.curl = 0;
+    this.lift = 0;
     this.bones = null;
     loadGLB('dragon.glb').then((gltf) => {
       if (!gltf) return;
@@ -214,6 +215,11 @@ export class Dragon {
         const b = root.getObjectByName(`sp${String(i).padStart(2, '0')}`);
         if (!b) { this.bones = []; break; }
         this.bones.push({ bone: b, rest: b.quaternion.clone() });
+      }
+      if (this.bones.length) {
+        // mean height of the spine joints in the rest pose (the root is still at the origin here)
+        root.updateMatrixWorld(true);
+        this.restMeanY = this.bones.reduce((acc, b) => acc + b.bone.getWorldPosition(_a).y, 0) / this.bones.length;
       }
       if (!this.bones.length) {
         this.mixer = new THREE.AnimationMixer(root);
@@ -241,29 +247,38 @@ export class Dragon {
     if (dt === 0) this.modelQuat.copy(_q); else this.modelQuat.slerp(_q, Math.min(1, dt * 3.2));
     m.quaternion.copy(this.modelQuat);
     m.position.copy(this.pos).addScaledVector(_s.set(0, 0, 1).applyQuaternion(this.modelQuat), -MODEL_HEAD);
-    if (this.bones && this.bones.length) {
-      this.undulate(dt);
-      m.position.y += Math.sin(this.phase + 0.8) * 0.22;   // the whole dragon rides its own wave a little
-    } else if (this.mixer) this.mixer.update(dt * (0.8 + this.speed / 45));
+    if (this.bones && this.bones.length) this.undulate(dt);
+    else if (this.mixer) this.mixer.update(dt * (0.8 + this.speed / 45));
   }
 
-  // Vertical travelling wave from the shoulders to the tail: neck and head stay calm and level,
-  // the body flows in long S-curves that run backwards faster the faster it flies, and it curls a
-  // little into turns.
+  // One sine wave travelling from the nose to the tail tip, so head, neck and body all ride it:
+  // bone i is pitched by a * sin(phase - k * i) relative to its parent, and the root (sp00, which
+  // carries the head) by the matching start angle, which makes the absolute pitch along the body
+  // a pure travelling wave a / (2 sin(k/2)) * cos(phase - k * (i + 1/2)). The model is then shifted
+  // along its own up axis so the body's average height stays on the flight path.
   undulate(dt) {
     this.phase += dt * (1.6 + this.speed * 0.055);
     this.curl += (this.bank - this.curl) * Math.min(1, dt * 1.5);
-    const n = this.bones.length, ss = THREE.MathUtils.smoothstep;
-    const amp = 0.19 + Math.min(this.speed, 60) * 0.0012;
-    for (let i = 1; i < n; i++) {
+    const n = this.bones.length, ss = THREE.MathUtils.smoothstep, k = 0.48;
+    const a = 0.16 + Math.min(this.speed, 60) * 0.0008;
+    const head = (a * Math.cos(this.phase - k / 2)) / (2 * Math.sin(k / 2));
+    for (let i = 0; i < n; i++) {
       const u = i / (n - 1);
-      const env = ss(u, 0.04, 0.3) * (0.8 + 0.25 * u);
-      const pitch = Math.sin(this.phase - i * 0.48) * amp * env;
-      const side = Math.sin(this.phase * 0.5 - i * 0.3) * 0.015 * env - this.curl * 0.09 * ss(u, 0.05, 0.5);
+      const pitch = i === 0 ? head : Math.sin(this.phase - i * k) * a;
+      const side = i === 0 ? 0 : -this.curl * 0.09 * ss(u, 0.05, 0.5);
       _e.set(pitch, 0, side);
       const b = this.bones[i];
       b.bone.quaternion.copy(b.rest).multiply(_q.setFromEuler(_e));
     }
+    // keep the body's mean height on the path: average the joints in the model's own frame
+    const m = this.model;
+    m.updateMatrixWorld(true);
+    _m.copy(m.matrixWorld).invert();
+    let y = 0;
+    for (const b of this.bones) y += b.bone.getWorldPosition(_a).applyMatrix4(_m).y;
+    y /= n;
+    this.lift += ((this.restMeanY - y) - this.lift) * Math.min(1, dt * 8 || 1);
+    m.position.addScaledVector(_s.set(0, 1, 0).applyQuaternion(m.quaternion), this.lift);
   }
 
   buildHead(goldDS, ivory) {

@@ -254,45 +254,10 @@ export function buildLandmarks(city) {
       const penC = penSp && penSp.pts.reduce((a, p) => ({ x: a.x + p.x / penSp.pts.length, z: a.z + p.z / penSp.pts.length }), { x: 0, z: 0 });
       const usePen = penC && Math.hypot(penC.x - land.x, penC.z - land.z) < 45;
       const bx = usePen ? penC.x : land.x + dx / dl * 14, bz = usePen ? penC.z : land.z + dz / dl * 14;
-      const ox = dx / dl, oz = dz / dl, outYaw = Math.atan2(ox, oz);
-      // Đài Nghiên: the gate with the stone ink-slab on top, where the bridge leaves the shore
-      const dn = buildDaiNghien();
-      dn.position.set(land.x + ox * 2.2, 0.2, land.z + oz * 2.2);
-      dn.rotation.y = outYaw;
-      colliders.add(dn);
-      // Cổng Ngọc Sơn: the outer gate on the pavement, beyond Tháp Bút, just short of the street
-      let gd = 9;
-      for (let d = 3; d < 24; d += 0.5) {
-        const x = bx + ox * d, z = bz + oz * d;
-        if (city.driveWays.some((w) => w.pts.some((p, i) => i > 0 && segDist(x, z, w.pts[i - 1], p) < w.width / 2 + 2.2))) { gd = Math.max(4, d - 1.5); break; }
-        gd = d;
-      }
-      const cg = buildNgocSonGate();
-      cg.position.set(bx + ox * gd, 0, bz + oz * gd);
-      cg.rotation.y = outYaw;
-      colliders.add(cg);
-      const stone = new THREE.MeshStandardMaterial({ map: plasterTex('#9d978a', true), roughness: 1 });
-      const pen = new THREE.Group();
-      const mound = new THREE.Mesh(new THREE.DodecahedronGeometry(2.6, 1), stone);
-      mound.scale.set(1.3, 0.6, 1.3);
-      mound.position.y = 0.6;
-      pen.add(mound);
-      let y = 1.8;
-      for (let i = 0; i < 5; i++) {
-        const r = 0.95 - i * 0.13, h = 1.6 - i * 0.12;
-        const tier = new THREE.Mesh(new THREE.BoxGeometry(r * 2, h, r * 2), stone);
-        tier.position.y = y + h / 2;
-        const cap = new THREE.Mesh(new THREE.BoxGeometry(r * 2 + 0.35, 0.16, r * 2 + 0.35), stone);
-        cap.position.y = y + h + 0.08;
-        pen.add(tier, cap);
-        y += h + 0.16;
-      }
-      const tip = new THREE.Mesh(new THREE.ConeGeometry(0.28, 1.2, 8), stone);
-      tip.position.y = y + 0.6;
-      pen.add(tip);
-      pen.position.set(bx, 0, bz);
-      pen.traverse((m) => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
-      colliders.add(pen);
+      const ox = dx / dl, oz = dz / dl;
+      // the walled forecourt from the street to the bridge: outer (ticket) gate, Tháp Bút on its
+      // rock hill beside the path, Đài Nghiên gate at the bridge head
+      colliders.add(buildShoreEntrance(city, land, ox, oz, { x: bx, z: bz }));
       city.penTower = { x: bx, z: bz };
     }
   }
@@ -553,90 +518,294 @@ function gateMats() {
     stone: new THREE.MeshStandardMaterial({ map: plasterTex('#9d978a', true), roughness: 1 }),
     red: new THREE.MeshStandardMaterial({ color: 0xb8261c, roughness: 0.5 }),
     dark: new THREE.MeshStandardMaterial({ color: 0x2a1c16, roughness: 1 }),
+    roofFlat: new THREE.MeshStandardMaterial({ map: orangeTileTex(), roughness: 0.7 }),
+    ink: new THREE.MeshStandardMaterial({ color: 0x4d5552, roughness: 0.55, side: THREE.DoubleSide }),
+    tower: new THREE.MeshStandardMaterial({ map: plasterTex('#a29e92', true), roughness: 0.95 }),
+    rock: new THREE.MeshStandardMaterial({ color: 0x7d7a70, roughness: 1, flatShading: true }),
+    shrub: new THREE.MeshStandardMaterial({ color: 0x3f6b2a, roughness: 0.9, flatShading: true }),
+    paving: new THREE.MeshStandardMaterial({ map: plasterTex('#b9b2a4', false), roughness: 0.95 }),
   };
 }
 
-// Đài Nghiên: a plastered gateway across the path, carrying the ink-slab (a split peach of stone on three frogs)
-function buildDaiNghien() {
-  const m = gateMats();
+function charTex(ch, bg, fg, w = 128, h = 128, font = 92) {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const x = c.getContext('2d');
+  x.fillStyle = bg; x.fillRect(0, 0, w, h);
+  x.strokeStyle = fg; x.lineWidth = 6; x.strokeRect(5, 5, w - 10, h - 10);
+  x.fillStyle = fg; x.font = `bold ${font}px serif`; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.fillText(ch, w / 2, h / 2 + 4);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+// Đài Nghiên: a plastered gate with a round-arched passage (cửa cuốn) at the bridge head; on its top a
+// box-shaped stone plinth, three toads and the stone inkstone, a peach split lengthwise (0.97 x 0.8 x 0.3 m)
+function buildDaiNghien(m) {
   const g = new THREE.Group();
-  const open = 3.1, pw = 1.1, d = 1.6;
-  for (const sx of [1, -1]) {
-    const pier = new THREE.Mesh(new THREE.BoxGeometry(pw, 6, d), m.wall);
-    pier.position.set(sx * (open / 2 + pw / 2), 0, 0);
-    const cap = new THREE.Mesh(new THREE.BoxGeometry(pw + 0.2, 0.2, d + 0.2), m.stone);
-    cap.position.set(sx * (open / 2 + pw / 2), 3.1, 0);
-    g.add(pier, cap);
-  }
-  const lintel = new THREE.Mesh(new THREE.BoxGeometry(open + 2 * pw + 0.2, 0.7, d + 0.2), m.wall);
-  lintel.position.y = 3.35;
-  const plaque = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.45, 0.06), m.red);
-  plaque.position.set(0, 3.35, d / 2 + 0.13);
-  const plaque2 = plaque.clone(); plaque2.position.z = -plaque.position.z;
-  const r = roofTier(open / 2 + pw + 0.5, d / 2 + 0.6, 0.9, 0.5, m);
-  r.position.y = 3.7;
-  g.add(lintel, plaque, plaque2, r);
-  // the ink slab on its three frogs
+  const W = 2.6, open = 1.3, spring = 2.2, H = 4.4, D = 1.8;
+  const sh = new THREE.Shape();
+  sh.moveTo(-W, 0); sh.lineTo(-open, 0); sh.lineTo(-open, spring);
+  sh.absarc(0, spring, open, Math.PI, 0, true);
+  sh.lineTo(open, 0); sh.lineTo(W, 0); sh.lineTo(W, H); sh.lineTo(-W, H); sh.lineTo(-W, 0);
+  const body = new THREE.Mesh(new THREE.ExtrudeGeometry(sh, { depth: D, bevelEnabled: false, curveSegments: 16 }).translate(0, 0, -D / 2), m.wall);
+  g.add(body);
+  const cornice = new THREE.Mesh(new THREE.BoxGeometry(2 * W + 0.4, 0.28, D + 0.4), m.stone);
+  cornice.position.y = H + 0.14;
+  const plinth = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.85, 1.0), m.stone);
+  plinth.position.y = H + 0.28 + 0.42;
+  g.add(cornice, plinth);
+  const top = H + 0.28 + 0.85;
   for (let i = 0; i < 3; i++) {
-    const a = i * Math.PI * 2 / 3;
-    const frog = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 6), m.stone);
-    frog.scale.set(1, 0.6, 1.2);
-    frog.position.set(Math.cos(a) * 0.35, 4.85, Math.sin(a) * 0.35);
-    g.add(frog);
+    const a = i * Math.PI * 2 / 3 + Math.PI / 2;
+    const toad = new THREE.Mesh(new THREE.SphereGeometry(0.17, 8, 6), m.stone);
+    toad.scale.set(1, 0.65, 1.25);
+    toad.position.set(Math.cos(a) * 0.3, top + 0.1, Math.sin(a) * 0.3);
+    g.add(toad);
   }
-  const slab = new THREE.Mesh(new THREE.SphereGeometry(0.62, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), m.stone);
-  slab.scale.set(1, 0.5, 0.8);
-  slab.position.y = 4.95;
-  g.add(slab);
-  g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  const ink = new THREE.Mesh(new THREE.SphereGeometry(0.5, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), m.ink);
+  ink.scale.set(0.8, 0.6, 0.97);
+  ink.rotation.x = Math.PI;   // hollow side up, like a dish
+  ink.position.y = top + 0.5;
+  g.add(ink);
+  // couplet strips beside the arch, a name board above it, on both faces
+  for (const sz of [1, -1]) {
+    for (const sx of [1, -1]) {
+      const strip = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 2.4), m.red);
+      strip.position.set(sx * 1.95, 1.9, sz * (D / 2 + 0.01));
+      if (sz < 0) strip.rotation.y = Math.PI;
+      g.add(strip);
+    }
+    const board = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.5), m.red);
+    board.position.set(0, 3.85, sz * (D / 2 + 0.01));
+    if (sz < 0) board.rotation.y = Math.PI;
+    g.add(board);
+  }
   return g;
 }
 
-// Cổng Ngọc Sơn: the outer gate on Đinh Tiên Hoàng: two tall trụ biểu pillars with lantern tops,
-// a roofed central gateway and low walls joining them
-function buildNgocSonGate() {
-  const m = gateMats();
+// Cổng Ngọc Sơn: the outer gate on Đinh Tiên Hoàng, where tickets are sold: two tall trụ biểu pillars
+// with lantern tops, a roofed central gateway and walls bearing the big characters Phúc and Lộc
+function buildNgocSonGate(m) {
   const g = new THREE.Group();
   const open = 3.4, pw = 1.0, d = 1.8;
   for (const sx of [1, -1]) {
     const pier = new THREE.Mesh(new THREE.BoxGeometry(pw, 6.6, d), m.wall);
     pier.position.set(sx * (open / 2 + pw / 2), 0.3, 0);
     g.add(pier);
-    // tall pillar, stepped capital, lantern box and a small bird/lotus finial
     const px = sx * (open / 2 + pw + 3.0);
-    const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.75, 6.8, 0.75), m.wall);
-    shaft.position.set(px, 3.4 - 0.5, 0);
-    const lantern = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.9, 1.0), m.wall);
-    lantern.position.set(px, 6.9, 0);
-    const lcap = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.18, 1.2), m.stone);
-    lcap.position.set(px, 7.45, 0);
+    const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.8, 7.0, 0.8), m.wall);
+    shaft.position.set(px, 3.0, 0);
+    const lantern = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.9, 1.05), m.wall);
+    lantern.position.set(px, 6.95, 0);
+    const lcap = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.18, 1.25), m.stone);
+    lcap.position.set(px, 7.5, 0);
     const fin = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.7, 8), m.stone);
-    fin.position.set(px, 7.9, 0);
+    fin.position.set(px, 7.95, 0);
     for (const sz of [1, -1]) {
-      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.28, 4.2, 0.04), m.red);
-      strip.position.set(px, 3.3, sz * 0.39);
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.3, 4.4, 0.04), m.red);
+      strip.position.set(px, 3.2, sz * 0.42);
       g.add(strip);
     }
-    // low wall from pillar to gateway pier
-    const wall = new THREE.Mesh(new THREE.BoxGeometry(3.0, 2.2, 0.5), m.wall);
-    wall.position.set(sx * (open / 2 + pw + 1.5), 0.9, 0);
-    const wcap = new THREE.Mesh(new THREE.BoxGeometry(3.1, 0.15, 0.7), m.stone);
-    wcap.position.set(sx * (open / 2 + pw + 1.5), 2.05, 0);
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(3.0, 2.8, 0.55), m.wall);
+    wall.position.set(sx * (open / 2 + pw + 1.5), 1.2, 0);
+    const wcap = new THREE.Mesh(new THREE.BoxGeometry(3.1, 0.18, 0.8), m.roofFlat);
+    wcap.position.set(sx * (open / 2 + pw + 1.5), 2.68, 0);
     g.add(shaft, lantern, lcap, fin, wall, wcap);
+    // the big Phúc / Lộc characters on the street face, mirrored on the courtyard face
+    for (const sz of [1, -1]) {
+      const ch = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.5), new THREE.MeshStandardMaterial({ map: charTex(sx > 0 ? '福' : '祿', '#efe3c4', '#9a1c14'), roughness: 0.9 }));
+      ch.position.set(sx * (open / 2 + pw + 1.5), 1.35, sz * 0.29);
+      if (sz < 0) ch.rotation.y = Math.PI;
+      g.add(ch);
+    }
   }
   const lintel = new THREE.Mesh(new THREE.BoxGeometry(open + 2 * pw + 0.2, 1.0, d + 0.2), m.wall);
   lintel.position.y = 3.9;
-  const sign = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.55, 0.06), m.red);
-  sign.position.set(0, 3.9, d / 2 + 0.14);
-  const sign2 = sign.clone(); sign2.position.z = -sign.position.z;
+  g.add(lintel);
+  for (const sz of [1, -1]) {
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 0.6), new THREE.MeshStandardMaterial({ map: charTex('玉山祠', '#8f1a12', '#f2c24a', 256, 64, 46), roughness: 0.6 }));
+    sign.position.set(0, 3.9, sz * (d / 2 + 0.11));
+    if (sz < 0) sign.rotation.y = Math.PI;
+    g.add(sign);
+  }
   const r1 = roofTier(open / 2 + pw + 0.7, d / 2 + 0.8, 1.0, 0.55, m);
   r1.position.y = 4.4;
   const up = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.0, 1.2), m.wall);
   up.position.y = 5.6;
   const r2 = roofTier(1.8, 1.0, 0.9, 0.55, m);
   r2.position.y = 6.1;
-  g.add(lintel, sign, sign2, r1, up, r2);
+  g.add(r1, up, r2);
+  return g;
+}
+
+// Tháp Bút on Núi Độc Tôn: a hill of stacked rocks (about 12 m across, 4 m high) with shrubs between
+// the stones, and on top the square five-storey stone tower ending in a brush tip pointing at the
+// sky; the three middle storeys carry the characters Tả Thanh Thiên on the side facing the path
+function buildPenTower(m, faceX) {
+  const g = new THREE.Group();
+  let seed = 11;
+  const r = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+  const rocks = [];
+  const core = new THREE.CylinderGeometry(1.6, 5.6, 4.0, 14);
+  core.translate(0, 2.0, 0);
+  rocks.push(core.toNonIndexed());
+  for (let k = 0; k < 90; k++) {
+    const rr = 6 * Math.sqrt(r()), a = r() * Math.PI * 2;
+    const y = 4.0 * Math.pow(Math.max(0, 1 - rr / 6.2), 0.85);
+    const s = 0.55 + r() * 0.75;
+    const geo = new THREE.IcosahedronGeometry(s, 0);
+    const pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i++) pos.setXYZ(i, pos.getX(i) * (0.8 + r() * 0.5), pos.getY(i) * (0.6 + r() * 0.4), pos.getZ(i) * (0.8 + r() * 0.5));
+    geo.rotateY(r() * 6.28);
+    geo.translate(Math.cos(a) * rr, Math.max(0.2, y - 0.2), Math.sin(a) * rr);
+    rocks.push(geo.index ? geo.toNonIndexed() : geo);
+  }
+  for (const gg of rocks) gg.deleteAttribute('uv');
+  const rockGeo = mergeGeometries(rocks);
+  rockGeo.computeVertexNormals();
+  g.add(new THREE.Mesh(rockGeo, m.rock));
+  // shrubs and ferns tucked between the stones
+  const shrubs = [];
+  for (let k = 0; k < 26; k++) {
+    const rr = 1.5 + 4.2 * r(), a = r() * Math.PI * 2;
+    const y = 4.0 * Math.pow(Math.max(0, 1 - rr / 6.2), 0.85);
+    const geo = new THREE.IcosahedronGeometry(0.4 + r() * 0.45, 1);
+    geo.scale(1.2, 0.8, 1.2);
+    geo.translate(Math.cos(a) * rr, y + 0.25, Math.sin(a) * rr);
+    shrubs.push(geo);
+  }
+  for (const gg of shrubs) gg.deleteAttribute('uv');
+  g.add(new THREE.Mesh(mergeGeometries(shrubs), m.shrub));
+  // the tower
+  const base = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.4, 2.8), m.stone);
+  base.position.y = 4.1;
+  g.add(base);
+  let y = 4.3;
+  const chars = [null, '寫', '青', '天', null];
+  const tiers = [[2.1, 1.9], [1.85, 1.75], [1.62, 1.65], [1.42, 1.55], [1.24, 1.45]];
+  tiers.forEach(([w, h], i) => {
+    const tier = new THREE.Mesh(new THREE.BoxGeometry(w, h, w), m.tower);
+    tier.position.y = y + h / 2;
+    const eave = new THREE.Mesh(new THREE.BoxGeometry(w + 0.55, 0.2, w + 0.55), m.stone);
+    eave.position.y = y + h + 0.1;
+    const eave2 = new THREE.Mesh(new THREE.BoxGeometry(w + 0.3, 0.12, w + 0.3), m.stone);
+    eave2.position.y = y + h - 0.04;
+    g.add(tier, eave, eave2);
+    if (chars[i]) {
+      const pl = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.6, w * 0.6), new THREE.MeshStandardMaterial({ map: charTex(chars[i], '#8a877c', '#2b2a26'), roughness: 0.95 }));
+      pl.position.set(faceX * (w / 2 + 0.01), y + h / 2, 0);
+      pl.rotation.y = faceX * Math.PI / 2;
+      g.add(pl);
+    }
+    y += h + 0.2;
+  });
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.2, 0.45, 10), m.stone);
+  shaft.position.y = y + 0.22;
+  const tip = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.7, 10), m.stone);
+  tip.position.y = y + 0.45 + 0.35;
+  g.add(shaft, tip);
+  return g;
+}
+
+// a screen panel on the walls beside Đài Nghiên: the dragon board and the tiger board
+function boardPanel(ch) {
+  return new THREE.MeshStandardMaterial({ map: charTex(ch, '#7e1a12', '#e9b949', 128, 128, 84), roughness: 0.6 });
+}
+
+function ticketBooth(m) {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.5, 2.0), m.wall);
+  body.position.y = 1.25;
+  const win = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.8), new THREE.MeshStandardMaterial({ color: 0x24302e, roughness: 0.2, metalness: 0.3 }));
+  win.position.set(0, 1.45, 1.01);
+  const sill = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.08, 0.35), m.red);
+  sill.position.set(0, 1.03, 1.1);
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.36), new THREE.MeshStandardMaterial({ map: charTex('BÁN VÉ', '#8f1a12', '#ffffff', 256, 72, 40), roughness: 0.6 }));
+  sign.position.set(0, 2.15, 1.01);
+  const roof = roofTier(1.7, 1.4, 0.8, 0.4, m);
+  roof.position.y = 2.5;
+  g.add(body, win, sill, sign, roof);
+  return g;
+}
+
+// The walled forecourt between Đinh Tiên Hoàng and the bridge, built in a frame whose +Z runs from the
+// bridge head (z = 0) out to the street along the bridge's axis
+function buildShoreEntrance(city, land, ox, oz, pen) {
+  const m = gateMats();
+  const g = new THREE.Group();
+  g.position.set(land.x, 0, land.z);
+  g.rotation.y = Math.atan2(ox, oz);
+  const toWorld = (x, z) => ({ x: land.x + x * oz + z * ox, z: land.z - x * ox + z * oz });
+  const px = (pen.x - land.x) * oz - (pen.z - land.z) * ox;
+  const pz = (pen.x - land.x) * ox + (pen.z - land.z) * oz;
+  const side = px >= 0 ? 1 : -1;
+  const nearRoad = (x, z) => { const w = toWorld(x, z); return city.driveWays.some((wy) => wy.pts.some((p, i) => i > 0 && segDist(w.x, w.z, wy.pts[i - 1], p) < wy.width / 2 + 2.4)); };
+  // the outer gate stands where the path meets the pavement
+  let sg = pz + 10;
+  for (let z = Math.max(8, pz - 4); z < pz + 40; z += 0.5) { if (nearRoad(0, z)) { sg = z - 1.2; break; } sg = z; }
+
+  const dn = buildDaiNghien(m);
+  dn.position.z = 2.4;
+  g.add(dn);
+  // flanking walls of Đài Nghiên with the dragon (left) and tiger (right) boards facing the courtyard
+  for (const sx of [1, -1]) {
+    const w = new THREE.Mesh(new THREE.BoxGeometry(3.4, 2.6, 0.5), m.wall);
+    w.position.set(sx * (2.6 + 1.7), 1.3, 2.4);
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.18, 0.8), m.roofFlat);
+    cap.position.set(sx * (2.6 + 1.7), 2.68, 2.4);
+    const bd = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.5), boardPanel(sx > 0 ? '虎' : '龍'));
+    bd.position.set(sx * (2.6 + 1.7), 1.45, 2.4 + 0.26);
+    g.add(w, cap, bd);
+  }
+
+  const gate = buildNgocSonGate(m);
+  gate.position.z = sg;
+  g.add(gate);
+  const booth = ticketBooth(m);
+  booth.position.set(-side * 4.6, 0, sg - 3.4);
+  booth.rotation.y = -side * Math.PI / 2;   // window towards the path
+  g.add(booth);
+
+  const tower = buildPenTower(m, -side);
+  tower.position.set(px, 0, pz);
+  g.add(tower);
+
+  // stone-paved path from the outer gate to the bridge
+  const path = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.06, Math.max(1, sg - 2.4)), m.paving);
+  path.position.set(0, 0.03, (sg + 2.4) / 2);
+  g.add(path);
+
+  // the enclosing walls: from Đài Nghiên's flanks out along both sides, round Tháp Bút's hill, to the outer gate
+  const xIn = -side * 7.0, xOut = side * (Math.abs(px) + 7.5);
+  const runs = [
+    [[side * 6.0, 2.4], [xOut, 2.4], [xOut, sg], [side * 6.6, sg]],
+    [[-side * 6.0, 2.4], [xIn, 2.4], [xIn, sg], [-side * 6.6, sg]],
+  ];
+  const wallGeos = [], capGeos = [];
+  for (const run of runs) for (let k = 1; k < run.length; k++) {
+    const [ax, az] = run[k - 1], [bx, bz] = run[k];
+    const L = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.round(L / 1.5));
+    for (let i = 0; i < n; i++) {
+      const x0 = ax + (bx - ax) * i / n, z0 = az + (bz - az) * i / n, x1 = ax + (bx - ax) * (i + 1) / n, z1 = az + (bz - az) * (i + 1) / n;
+      const mid = toWorld((x0 + x1) / 2, (z0 + z1) / 2);
+      if (city.isWater(mid.x, mid.z) || nearRoad((x0 + x1) / 2, (z0 + z1) / 2)) continue;
+      wallGeos.push(beam(new THREE.Vector3(x0, 0.85, z0), new THREE.Vector3(x1, 0.85, z1), 0.45, 1.7));
+      capGeos.push(beam(new THREE.Vector3(x0, 1.76, z0), new THREE.Vector3(x1, 1.76, z1), 0.72, 0.14));
+    }
+  }
+  if (wallGeos.length) g.add(new THREE.Mesh(mergeGeometries(wallGeos), m.wall), new THREE.Mesh(mergeGeometries(capGeos), m.roofFlat));
   g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+
+  // keep the park's trees off the path, the hill and the gates
+  city.treeClear = city.treeClear || [];
+  const clr = (x, z, r) => { const w = toWorld(x, z); city.treeClear.push({ x: w.x, z: w.z, r }); };
+  for (let z = 0; z <= sg; z += 2.5) clr(0, z, 3.2);
+  clr(px, pz, 7.5);
+  clr(0, sg, 7);
+  clr(0, 2.4, 6);
+  clr(-side * 4.6, sg - 3.4, 2.5);
   return g;
 }
 

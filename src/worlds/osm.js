@@ -750,7 +750,8 @@ export class OSMCity {
     };
     // park and tree-row trees never land on the temple islet: it gets its own banyans above
     const templeIsles = this.islets.filter((isl) => this.special.some((sp) => sp.kind === 'temple' && sp.pts.some((p) => pointInPoly(p.x, p.z, isl.ring))));
-    this.treePts = trees.filter((p) => p.island || (roadClear(p.x, p.z) && !this.isWater(p.x, p.z) && !templeIsles.some((isl) => pointInPoly(p.x, p.z, isl.ring))));
+    const clear = this.treeClear || [];   // set by landmarks.js (gates, paths, Tháp Bút's hill)
+    this.treePts = trees.filter((p) => p.island || (roadClear(p.x, p.z) && !this.isWater(p.x, p.z) && !templeIsles.some((isl) => pointInPoly(p.x, p.z, isl.ring)) && !clear.some((c) => Math.hypot(p.x - c.x, p.z - c.z) < c.r)));
     this.willows = this.willows.filter((p) => roadClear(p.x, p.z));
     const treeGroup = buildRealTrees(this.treePts, this.willows);
     group.add(treeGroup);
