@@ -578,6 +578,8 @@ export class OSMCity {
         if (/Tràng Tiền Plaza/i.test(name)) { this.special.push({ kind: 'trangTien', pts, name }); continue; }
         // the white corner block facing Quảng trường Đông Kinh Nghĩa Thục, with the big slogan
         if (t['addr:street'] === 'Phố Lê Thái Tổ' && t['addr:housenumber'] === '3B') { this.special.push({ kind: 'hangGaiCorner', pts, front: true }); continue; }
+        // the new block on the old Hàm Cá Mập site, its face to the square one huge LED screen
+        if (e.id === 1428301215) { this.special.push({ kind: 'ledBlock', pts }); continue; }
         if (t['addr:street'] === 'Phố Hàng Gai' && t['addr:housenumber'] === '2') { this.special.push({ kind: 'hangGaiCorner', pts, front: false }); continue; }
         {
           const cx = pts.reduce((a, p) => a + p.x, 0) / pts.length, cz = pts.reduce((a, p) => a + p.z, 0) / pts.length;

@@ -151,6 +151,8 @@ export function buildLandmarks(city) {
       colliders.add(buildTrangTien(sp));
     } else if (sp.kind === 'hangGaiCorner') {
       colliders.add(buildHangGaiCorner(city, sp));
+    } else if (sp.kind === 'ledBlock') {
+      colliders.add(buildLedBlock(city, sp));
     } else if (sp.kind === 'camTu') {
       colliders.add(buildCamTu(city, sp));
     } else if (sp.kind === 'temple' && /Bà Kiệu/i.test(sp.name || '')) {
@@ -2103,4 +2105,101 @@ function plazaEntrance(f, sign) {
     fr.add(s);
   }
   return fr;
+}
+
+// The new block on the north side of Quảng trường Đông Kinh Nghĩa Thục, rebuilt after the 2025
+// clearance: sand-coloured walls with balconies, glazed shop fronts, and the whole face towards the
+// square taken by a huge framed LED screen (here showing a red national-day panel), a strip of
+// planting along its foot and a light glazed pavilion on the roof.
+function ledScreenTex() {
+  return canvasTex(512, 512, (c) => {
+    const gr = c.createLinearGradient(0, 0, 512, 512);
+    gr.addColorStop(0, '#e0261f'); gr.addColorStop(1, '#a8100f');
+    c.fillStyle = gr; c.fillRect(0, 0, 512, 512);
+    c.strokeStyle = 'rgba(255,220,120,0.35)'; c.lineWidth = 3;
+    for (let i = 0; i < 4; i++) { c.beginPath(); c.moveTo(0, 400 + i * 14); c.bezierCurveTo(170, 330 + i * 10, 340, 470 - i * 6, 512, 380 + i * 12); c.stroke(); }
+    // gold star
+    c.fillStyle = '#f7d046';
+    c.beginPath();
+    for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + (k * Math.PI) / 5, r = k % 2 ? 16 : 40; c.lineTo(256 + Math.cos(a) * r, 120 + Math.sin(a) * r); }
+    c.closePath(); c.fill();
+    c.font = 'bold 170px serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText('80', 230, 270);
+    c.lineWidth = 10; c.strokeStyle = '#f7d046'; c.beginPath(); c.arc(330, 270, 58, 0, Math.PI * 2); c.stroke();
+    c.font = 'bold 34px sans-serif'; c.fillText('VIỆT NAM', 256, 365);
+    // faint LED pixel grid
+    c.fillStyle = 'rgba(0,0,0,0.12)';
+    for (let x = 0; x < 512; x += 4) c.fillRect(x, 0, 1, 512);
+    for (let y = 0; y < 512; y += 4) c.fillRect(0, y, 512, 1);
+  });
+}
+function sandBalconyTex() {
+  return canvasTex(128, 128, (c) => {
+    c.fillStyle = '#d9c4a0'; c.fillRect(0, 0, 128, 128);
+    grain(c, 128, 128, 1200, 0.05);
+    c.fillStyle = '#2c3337'; c.fillRect(28, 20, 72, 80);
+    c.fillStyle = 'rgba(170,200,215,0.3)'; c.fillRect(30, 22, 32, 40);
+    c.fillStyle = '#d9c4a0'; c.fillRect(62, 20, 4, 80);
+    c.fillStyle = '#f2ece0'; c.fillRect(18, 98, 92, 8);
+    c.fillStyle = '#3a3a3a'; c.fillRect(20, 84, 88, 2); for (let x = 22; x < 108; x += 5) c.fillRect(x, 84, 2, 14);
+  });
+}
+function displayShopTex() {
+  return canvasTex(256, 128, (c) => {
+    c.fillStyle = '#e8dcc4'; c.fillRect(0, 0, 256, 128);
+    ['#e05a3a', '#f2c230', '#3a9ad9', '#7ac142'].forEach((col, i) => {
+      const x = i * 64;
+      c.fillStyle = '#1f2629'; c.fillRect(x + 6, 24, 52, 104);
+      c.fillStyle = col; c.globalAlpha = 0.55; c.fillRect(x + 10, 40, 44, 60); c.globalAlpha = 1;
+      c.fillStyle = 'rgba(255,240,210,0.5)'; c.fillRect(x + 10, 104, 44, 24);
+    });
+  });
+}
+function buildLedBlock(city, sp) {
+  const pts = sp.pts, H = 15.6, G = 4.6;
+  const g = new THREE.Group();
+  const sand = new THREE.MeshStandardMaterial({ color: 0xdcc8a4, roughness: 0.85 });
+  g.add(ringWalls(pts, 0, G, 8, 1, new THREE.MeshStandardMaterial({ map: displayShopTex(), roughness: 0.6 })));
+  g.add(ringWalls(pts, G, H, 4, 3, new THREE.MeshStandardMaterial({ map: sandBalconyTex(), roughness: 0.85 })));
+  g.add(roofSlab(pts, H, 0.45, sand, 0.35));
+  g.add(roofSlab(pts, G - 0.1, 0.3, new THREE.MeshStandardMaterial({ color: 0xf1ebde, roughness: 0.8 }), 0.4));
+  // the screen on the face towards the square (south-west of the block: +X, −Z)
+  // the west front is drawn as two nearly collinear pieces: merge them so it counts as one face
+  const ring = pts[0].x === pts[pts.length - 1].x && pts[0].z === pts[pts.length - 1].z ? pts.slice(0, -1) : pts.slice();
+  const flat = ring.filter((p, i) => {
+    const a = ring[(i + ring.length - 1) % ring.length], b = ring[(i + 1) % ring.length];
+    const ux = p.x - a.x, uz = p.z - a.z, vx = b.x - p.x, vz = b.z - p.z;
+    return Math.abs(ux * vz - uz * vx) / (Math.hypot(ux, uz) * Math.hypot(vx, vz)) > 0.1;
+  });
+  flat.push(flat[0]);
+  const f = faceEdge(flat, { x: 0.95, z: -0.3 }, 10);
+  if (f) {
+    const fr = new THREE.Group();
+    fr.position.set(f.x, 0, f.z);
+    fr.rotation.y = yawOf(f.nx, f.nz);
+    const sw = f.L - 1.2, y0 = G + 0.5, y1 = H + 2.2;
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(sw + 1.2, y1 - y0 + 1.2, 0.9), sand);
+    frame.position.set(0, (y0 + y1) / 2, 0.35);
+    const screen = new THREE.Mesh(new THREE.PlaneGeometry(sw, y1 - y0), new THREE.MeshStandardMaterial({ map: ledScreenTex(), emissive: 0xffffff, emissiveMap: ledScreenTex(), emissiveIntensity: 0.85, roughness: 0.4 }));
+    screen.position.set(0, (y0 + y1) / 2, 0.81);
+    // planting along the foot of the screen
+    const box = new THREE.Mesh(new THREE.BoxGeometry(sw + 1.2, 0.5, 1.0), sand);
+    box.position.set(0, y0 - 0.35, 1.2);
+    const leaves = new THREE.MeshStandardMaterial({ color: 0x4a8a34, roughness: 0.9, flatShading: true });
+    for (let x = -sw / 2; x <= sw / 2; x += 1.1) {
+      const b = new THREE.Mesh(new THREE.IcosahedronGeometry(0.5, 1), leaves);
+      b.position.set(x, y0 + 0.15, 1.2); b.scale.set(1, 0.6, 0.8);
+      fr.add(b);
+    }
+    fr.add(frame, screen, box);
+    // a light glazed pavilion on the roof behind the screen
+    const glass = new THREE.Mesh(new THREE.BoxGeometry(Math.min(sw, 10), 3, 5), new THREE.MeshStandardMaterial({ color: 0x9fc2c9, roughness: 0.15, metalness: 0.3, transparent: true, opacity: 0.75 }));
+    glass.position.set(0, H + 1.9, -6);
+    const groof = new THREE.Mesh(new THREE.BoxGeometry(Math.min(sw, 10) + 0.6, 0.2, 5.6), new THREE.MeshStandardMaterial({ color: 0x6a6f74, roughness: 0.5, metalness: 0.4 }));
+    groof.position.set(0, H + 3.5, -6);
+    fr.add(glass, groof);
+    g.add(fr);
+  }
+  g.traverse((m) => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
+  return g;
 }
