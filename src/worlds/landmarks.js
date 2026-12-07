@@ -150,7 +150,7 @@ export function buildLandmarks(city) {
     } else if (sp.kind === 'trangTien') {
       colliders.add(buildTrangTien(sp));
     } else if (sp.kind === 'camTu') {
-      colliders.add(buildCamTu(sp));
+      colliders.add(buildCamTu(city, sp));
     } else if (sp.kind === 'temple' && /Bà Kiệu/i.test(sp.name || '')) {
       // two outlines: the gate on the lake shore and the hall across the street; the gate is the
       // one with more water round it
@@ -1750,40 +1750,110 @@ function buildBaKieuHall(city, pts) {
   return g;
 }
 
-// Tượng đài "Quyết tử để Tổ quốc quyết sinh": a bronze soldier of the 1946 suicide squads holding a
-// lunge mine upright, on a granite pedestal carrying the inscription; it faces the lake
-function buildCamTu(sp) {
+// Tượng đài "Quyết tử để Tổ quốc quyết sinh" (1984): three figures carved in pale stone on a rough
+// trapezoid plinth with the gilt inscription. Left, a young woman in a flowing áo dài, scarf streaming,
+// a sword held down at her side; centre, the tallest, a soldier of the 1946 suicide squads standing
+// with a lunge mine (bom ba càng) upright beside him; right, a soldier down on one knee with a rifle.
+// It faces away from the temple hall behind it, across the paved courtyard; a shrub bed rings it.
+function buildCamTu(city, sp) {
   const o = obb(sp.pts);
   const g = new THREE.Group();
-  const granite = new THREE.MeshStandardMaterial({ color: 0x5d5b58, roughness: 0.8 });
-  const bronze = new THREE.MeshStandardMaterial({ color: 0x5b4a34, roughness: 0.45, metalness: 0.55 });
-  const step = (s, h, y) => { const b = new THREE.Mesh(new THREE.BoxGeometry(s, h, s), granite); b.position.y = y + h / 2; g.add(b); };
-  step(Math.max(4, o.L), 0.3, 0);
-  step(Math.max(3.2, o.L - 0.8), 0.3, 0.3);
-  const ped = new THREE.Mesh(new THREE.BoxGeometry(2.2, 3.4, 2.2), granite);
-  ped.position.y = 0.6 + 1.7;
-  g.add(ped);
-  const ins = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 1.3), new THREE.MeshStandardMaterial({ map: linesTex(['QUYẾT TỬ', 'ĐỂ TỔ QUỐC', 'QUYẾT SINH'], '#4f4d4a', '#e2c47e', 256, 180, 40), roughness: 0.6 }));
-  ins.position.set(0, 2.5, 1.111);
+  const stone = new THREE.MeshStandardMaterial({ map: plasterTex('#cbc6bb', false), roughness: 0.92 });
+  const plinthMat = new THREE.MeshStandardMaterial({ map: plasterTex('#a9a397', true), roughness: 1, flatShading: true });
+  // plinth: trapezoid seen from the front, rough-cut
+  const tz = new THREE.Shape();
+  tz.moveTo(-2.6, 0); tz.lineTo(2.6, 0); tz.lineTo(2.0, 1.9); tz.lineTo(-2.0, 1.9); tz.closePath();
+  const pg = new THREE.ExtrudeGeometry(tz, { depth: 2.4, bevelEnabled: true, bevelSize: 0.12, bevelThickness: 0.12, bevelSegments: 1 });
+  pg.translate(0, 0, -1.2);
+  g.add(new THREE.Mesh(pg, plinthMat));
+  const cap = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.25, 2.3), plinthMat);
+  cap.position.y = 2.0;
+  g.add(cap);
+  const ins = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 1.3), new THREE.MeshStandardMaterial({
+    map: canvasTex(320, 160, (c) => {
+      c.fillStyle = '#a9a397'; c.fillRect(0, 0, 320, 160);
+      grain(c, 320, 160, 1500, 0.06);
+      c.fillStyle = '#d8a62a'; c.font = 'bold 40px serif'; c.textBaseline = 'middle';
+      ['QUYẾT TỬ', 'ĐỂ TỔ QUỐC', 'QUYẾT SINH'].forEach((l, i) => c.fillText(l, 22, 28 + i * 52));
+    }),
+    roughness: 0.8,
+  }));
+  ins.position.set(0, 1.0, 1.33);
   g.add(ins);
-  const fig = new THREE.Group();
-  fig.position.y = 4.0;
-  const part = (geo, x, y, z, rx = 0, rz = 0) => { const p = new THREE.Mesh(geo, bronze); p.position.set(x, y, z); p.rotation.set(rx, 0, rz); fig.add(p); return p; };
-  part(new THREE.CapsuleGeometry(0.17, 1.1, 4, 8), -0.2, 0.7, 0.05, 0.12, 0.06);
-  part(new THREE.CapsuleGeometry(0.17, 1.1, 4, 8), 0.22, 0.7, -0.12, -0.18, -0.05);
-  part(new THREE.CapsuleGeometry(0.33, 0.8, 4, 10), 0, 1.75, 0);
-  part(new THREE.SphereGeometry(0.22, 12, 10), 0, 2.55, 0.03);
-  part(new THREE.CylinderGeometry(0.2, 0.23, 0.14, 12), 0, 2.72, 0.0);
-  part(new THREE.BoxGeometry(0.6, 0.12, 0.16), 0.05, 2.25, -0.2, 0.3, 0.4);
-  part(new THREE.CapsuleGeometry(0.1, 0.75, 4, 8), -0.3, 2.25, 0.3, -1.0, 0.25);
-  part(new THREE.CapsuleGeometry(0.1, 0.75, 4, 8), 0.3, 2.45, 0.3, -1.4, -0.25);
-  part(new THREE.CylinderGeometry(0.045, 0.045, 2.6, 8), 0, 2.4, 0.62);
-  part(new THREE.ConeGeometry(0.2, 0.7, 12), 0, 4.0, 0.62);
-  for (let k = 0; k < 3; k++) { const a = (k / 3) * Math.PI * 2; part(new THREE.CylinderGeometry(0.02, 0.02, 0.35, 5), Math.sin(a) * 0.12, 4.5, 0.62 + Math.cos(a) * 0.12); }
-  g.add(fig);
+
+  const F = new THREE.Group();
+  F.position.y = 2.12;
+  g.add(F);
+  const add = (geo, x, y, z, rx = 0, ry = 0, rz = 0, parent = F) => {
+    const m = new THREE.Mesh(geo, stone);
+    m.position.set(x, y, z); m.rotation.set(rx, ry, rz);
+    parent.add(m);
+    return m;
+  };
+  const cap4 = (r, l) => new THREE.CapsuleGeometry(r, l, 4, 10);
+
+  // centre: the standing soldier, about 3.7 m, the mine's shaft upright at his right hand
+  const C = new THREE.Group(); C.position.set(0.15, 0, -0.1); F.add(C);
+  add(cap4(0.2, 1.25), -0.2, 0.82, 0, 0, 0, 0.04, C);
+  add(cap4(0.2, 1.25), 0.2, 0.82, 0, 0, 0, -0.04, C);
+  add(cap4(0.4, 0.95), 0, 2.05, 0, 0, 0, 0, C);
+  add(new THREE.BoxGeometry(0.95, 0.35, 0.55), 0, 2.55, 0, 0, 0, 0, C);       // shoulders
+  add(new THREE.CylinderGeometry(0.13, 0.16, 0.2, 10), 0, 2.82, 0, 0, 0, 0, C);
+  add(new THREE.SphereGeometry(0.27, 14, 12), 0, 3.08, 0.02, 0, 0, 0, C);
+  add(cap4(0.12, 0.8), -0.55, 2.05, 0.05, 0, 0, 0.12, C);                       // left arm down
+  add(cap4(0.12, 0.55), 0.55, 2.3, 0.12, -0.5, 0, -0.25, C);                    // right upper arm
+  add(cap4(0.11, 0.5), 0.72, 2.2, 0.38, -1.4, 0, 0, C);                         // forearm to the shaft
+  add(new THREE.CylinderGeometry(0.055, 0.055, 3.4, 8), 0.78, 2.0, 0.5, 0, 0, 0, C);
+  add(new THREE.ConeGeometry(0.22, 0.75, 14), 0.78, 4.05, 0.5, 0, 0, 0, C);
+  for (let k = 0; k < 3; k++) { const a = (k / 3) * Math.PI * 2; add(new THREE.CylinderGeometry(0.025, 0.025, 0.4, 5), 0.78 + Math.sin(a) * 0.13, 4.6, 0.5 + Math.cos(a) * 0.13, 0, 0, 0, C); }
+
+  // left: the young woman, a flared áo dài, scarf streaming back, sword held down and out
+  const Wm = new THREE.Group(); Wm.position.set(-1.25, 0, 0.1); Wm.rotation.y = 0.25; F.add(Wm);
+  add(new THREE.CylinderGeometry(0.28, 0.62, 1.7, 16), 0, 0.85, 0, 0, 0, 0, Wm);           // trousers and flap
+  add(new THREE.BoxGeometry(0.55, 1.4, 0.05), -0.05, 1.0, -0.38, -0.25, 0, 0.12, Wm);       // back panel blowing
+  add(cap4(0.3, 0.7), 0, 2.05, 0, 0, 0, 0, Wm);
+  add(new THREE.CylinderGeometry(0.1, 0.12, 0.18, 10), 0, 2.62, 0, 0, 0, 0, Wm);
+  add(new THREE.SphereGeometry(0.23, 14, 12), 0, 2.86, 0.02, 0, 0, 0, Wm);
+  add(new THREE.SphereGeometry(0.14, 10, 8), 0, 2.98, -0.2, 0, 0, 0, Wm);                  // hair bun
+  add(new THREE.BoxGeometry(1.3, 0.12, 0.05), -0.75, 2.45, -0.15, 0, 0.35, 0.28, Wm);       // scarf streaming
+  add(cap4(0.1, 0.6), 0.33, 2.15, 0.12, 0.2, 0, -0.35, Wm);                                  // arm across
+  add(cap4(0.1, 0.65), -0.38, 1.95, 0.05, 0, 0, 0.55, Wm);                                   // sword arm
+  add(new THREE.BoxGeometry(1.6, 0.07, 0.03), -1.15, 1.4, 0.05, 0, 0, 0.62, Wm);            // the sword
+
+  // right: the kneeling soldier, rifle held upright at his side
+  const K = new THREE.Group(); K.position.set(1.3, 0, 0.35); K.rotation.y = -0.3; F.add(K);
+  add(cap4(0.19, 0.6), -0.2, 0.3, 0.25, Math.PI / 2, 0, 0, K);        // left shin flat (knee down)
+  add(cap4(0.19, 0.55), -0.2, 0.55, -0.05, 0.6, 0, 0, K);              // left thigh
+  add(cap4(0.19, 0.6), 0.22, 0.75, 0.15, 1.5, 0, 0, K);                // right thigh forward
+  add(cap4(0.18, 0.6), 0.22, 0.42, 0.52, 0, 0, 0, K);                  // right shin down
+  add(cap4(0.36, 0.7), 0, 1.45, -0.05, -0.15, 0, 0, K);
+  add(new THREE.CylinderGeometry(0.12, 0.15, 0.18, 10), 0, 2.02, -0.02, 0, 0, 0, K);
+  add(new THREE.SphereGeometry(0.25, 14, 12), 0, 2.25, 0.0, 0, 0, 0, K);
+  add(cap4(0.11, 0.6), 0.42, 1.45, 0.15, -0.6, 0, -0.2, K);
+  add(cap4(0.11, 0.6), -0.4, 1.4, 0.2, -0.9, 0, 0.3, K);
+  add(new THREE.BoxGeometry(0.08, 1.8, 0.1), 0.62, 1.35, 0.35, 0.1, 0, -0.18, K);       // rifle
+
+  // the whole group faces away from the temple hall it stands before
+  const halls = city.special.filter((s) => s.kind === 'temple' && /Bà Kiệu/i.test(s.name || '')).map((s) => centroidOf(s.pts));
+  let yaw = Math.PI / 2;
+  if (halls.length) {
+    const h = halls.reduce((a, b) => (Math.hypot(a.x - o.x, a.z - o.z) < Math.hypot(b.x - o.x, b.z - o.z) ? a : b));
+    yaw = Math.atan2(o.x - h.x, o.z - h.z);
+  }
+  // a bed of clipped shrubs in front and round the sides
+  const shrub = new THREE.MeshStandardMaterial({ color: 0x46772f, roughness: 0.9, flatShading: true });
+  for (let k = 0; k < 14; k++) {
+    const a = -1.9 + (k / 13) * 3.8;
+    const s = new THREE.Mesh(new THREE.IcosahedronGeometry(0.42 + Math.random() * 0.15, 1), shrub);
+    s.position.set(Math.sin(a) * 3.6, 0.32, Math.cos(a) * 2.6);
+    s.scale.y = 0.75;
+    s.userData.noCollide = true;
+    g.add(s);
+  }
   g.position.set(o.x, 0, o.z);
-  g.rotation.y = Math.PI / 2;   // face west, towards the street and the lake
+  g.rotation.y = yaw;
   g.traverse((m) => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
+  city.treeClear = (city.treeClear || []).concat([{ x: o.x, z: o.z, r: 5 }]);
   return g;
 }
 
