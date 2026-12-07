@@ -1310,6 +1310,25 @@ function buildLyThaiTo() {
   sl2.rotation.z = 0.2; sl2.scale.z = 0.6;
   for (const m of [sl, sl2]) m.material = new THREE.MeshStandardMaterial({ color: 0x7a5530, metalness: 0.75, roughness: 0.38, side: THREE.DoubleSide });
 
+  // The sculpted bronze made in Blender (art/lythaito): long robe with folds, drooping
+  // sleeves, crossed collar, jade belt, crown with the flat board and bead strings, beard, the rolled
+  // edict in the right hand and the left palm held out; dark patina baked into vertex colours.
+  // 5.6 m tall, base at y = 0, facing +Z like the figure above, which stays until it loads.
+  loadGLB('lythaito.glb').then((gltf) => {
+    if (!gltf) return;
+    const s = gltf.scene;
+    s.traverse((m) => {
+      if (!m.isMesh) return;
+      m.castShadow = true; m.receiveShadow = true;
+      m.material.vertexColors = true;
+      m.material.envMapIntensity = 1.3;
+    });
+    s.position.y = base;
+    for (const c of [...fig.children]) fig.remove(c);
+    fig.position.y = 0;
+    fig.add(s);
+  });
+
   g.traverse((m) => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
   return g;
 }
