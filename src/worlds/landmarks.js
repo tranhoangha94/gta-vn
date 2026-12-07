@@ -1942,75 +1942,129 @@ function buildDongKinhSquare(city, f) {
   return g;
 }
 
-// The white corner block on Lê Thái Tổ at Hàng Gai, facing the square: cafés and shops at street
-// level, balconied upper floors, and right across its front the big red slogan
-// "ĐẢNG CỘNG SẢN VIỆT NAM QUANG VINH MUÔN NĂM".
-function cornerFacadeTex() {
-  return canvasTex(128, 128, (g) => {
-    g.fillStyle = '#f3f1ec'; g.fillRect(0, 0, 128, 128);
-    grain(g, 128, 128, 1200, 0.04);
-    g.fillStyle = '#2d363c';
-    g.beginPath(); g.moveTo(34, 104); g.lineTo(34, 40); g.arc(64, 40, 30, Math.PI, 0); g.lineTo(94, 104); g.fill();
-    g.fillStyle = '#f3f1ec'; g.fillRect(62, 14, 4, 90);
-    g.fillStyle = 'rgba(170,200,215,0.3)'; g.fillRect(37, 42, 23, 30);
-    g.fillStyle = '#dedad2'; g.fillRect(24, 104, 80, 6);
-    g.fillStyle = '#c9c4ba'; for (let x = 26; x < 102; x += 6) g.fillRect(x, 110, 2, 14);
-    g.fillStyle = '#dedad2'; g.fillRect(24, 122, 80, 4);
+// The white corner blocks on Lê Thái Tổ at Hàng Gai, facing Quảng trường Đông Kinh Nghĩa Thục (as in
+// photos of the square): in front a low three-storey range — colourful shop fronts, arched windows with
+// striped awnings, a set-back glazed café with green frames — and standing on its roof the big red
+// letters "ĐẢNG CỘNG SẢN VIỆT NAM QUANG VINH MUÔN NĂM"; behind it a taller white block with a slate
+// mansard and a rooftop café.
+const SLOGAN = 'ĐẢNG CỘNG SẢN VIỆT NAM QUANG VINH MUÔN NĂM';
+function fitText(c, text, w, maxPx, weight = 'bold', family = 'sans-serif') {
+  let px = maxPx;
+  c.font = `${weight} ${px}px ${family}`;
+  const tw = c.measureText(text).width;
+  if (tw > w) { px = Math.floor(px * w / tw); c.font = `${weight} ${px}px ${family}`; }
+  return px;
+}
+function sloganLettersTex() {
+  const t = canvasTex(2048, 160, (c) => {
+    c.clearRect(0, 0, 2048, 160);
+    fitText(c, SLOGAN, 2000, 140);
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.lineWidth = 6; c.strokeStyle = '#8e0f12'; c.strokeText(SLOGAN, 1024, 84);
+    c.fillStyle = '#d4171c'; c.fillText(SLOGAN, 1024, 84);
+  });
+  t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+  return t;
+}
+function shopFrontsTex() {
+  // four shop bays, each with its own sign colour, glazed fronts lit warm
+  const cols = ['#f2c21b', '#c8191b', '#f08a24', '#2e7d4f'];
+  return canvasTex(512, 128, (c) => {
+    c.fillStyle = '#f4f2ee'; c.fillRect(0, 0, 512, 128);
+    cols.forEach((col, i) => {
+      const x = i * 128;
+      c.fillStyle = col; c.fillRect(x + 4, 10, 120, 26);
+      c.fillStyle = 'rgba(255,255,255,0.85)'; c.fillRect(x + 22, 20, 84, 6);
+      c.fillStyle = '#20272b'; c.fillRect(x + 10, 42, 108, 86);
+      c.fillStyle = 'rgba(255,210,140,0.45)'; c.fillRect(x + 14, 70, 48, 58); c.fillRect(x + 66, 70, 48, 58);
+      c.fillStyle = '#f4f2ee'; c.fillRect(x + 62, 42, 4, 86);
+    });
   });
 }
-function cornerShopTex() {
-  return canvasTex(128, 128, (g) => {
-    g.fillStyle = '#f3f1ec'; g.fillRect(0, 0, 128, 128);
-    g.fillStyle = '#b3241d'; g.fillRect(0, 6, 128, 24);
-    g.fillStyle = '#f7e7b0'; g.font = 'bold 18px sans-serif'; g.textAlign = 'center'; g.fillText('CAFÉ', 64, 25);
-    g.fillStyle = '#232a2e'; g.fillRect(10, 36, 108, 92);
-    g.fillStyle = 'rgba(255,214,150,0.45)'; g.fillRect(14, 70, 48, 58); g.fillRect(66, 70, 48, 58);
-    g.fillStyle = '#f3f1ec'; g.fillRect(62, 36, 4, 92);
+function archFloorTex() {
+  // one storey of arched windows with a little iron balcony and a red-and-white striped awning
+  return canvasTex(128, 128, (c) => {
+    c.fillStyle = '#f6f4ef'; c.fillRect(0, 0, 128, 128);
+    grain(c, 128, 128, 900, 0.035);
+    for (let i = 0; i < 8; i++) { c.fillStyle = i % 2 ? '#ffffff' : '#c8191b'; c.fillRect(28 + i * 9, 14, 9, 14); }
+    c.fillStyle = '#2b3439';
+    c.beginPath(); c.moveTo(34, 112); c.lineTo(34, 56); c.arc(64, 56, 30, Math.PI, 0); c.lineTo(94, 112); c.fill();
+    c.fillStyle = '#f6f4ef'; c.fillRect(62, 26, 4, 86);
+    c.fillStyle = 'rgba(170,200,215,0.3)'; c.fillRect(37, 58, 23, 26);
+    c.fillStyle = '#2a2a2a'; c.fillRect(26, 98, 76, 3); for (let x = 28; x < 102; x += 5) c.fillRect(x, 98, 2, 16); c.fillRect(26, 112, 76, 3);
+  });
+}
+function glassCafeTex() {
+  return canvasTex(128, 128, (c) => {
+    c.fillStyle = '#2f6a46'; c.fillRect(0, 0, 128, 128);
+    for (let x = 0; x < 128; x += 32) for (let y = 0; y < 128; y += 64) {
+      c.fillStyle = '#9cc4bf'; c.fillRect(x + 4, y + 4, 24, 56);
+      c.fillStyle = 'rgba(255,230,180,0.35)'; c.fillRect(x + 4, y + 34, 24, 26);
+    }
+  });
+}
+function mansardTex() {
+  return canvasTex(128, 128, (c) => {
+    c.fillStyle = '#55595e'; c.fillRect(0, 0, 128, 128);
+    c.fillStyle = 'rgba(255,255,255,0.06)'; for (let y = 3; y < 128; y += 7) c.fillRect(0, y, 128, 1);
+    c.fillStyle = '#f2efe8'; c.beginPath(); c.moveTo(40, 120); c.lineTo(40, 56); c.arc(64, 56, 24, Math.PI, 0); c.lineTo(88, 120); c.fill();
+    c.fillStyle = '#2b3439'; c.beginPath(); c.moveTo(46, 116); c.lineTo(46, 58); c.arc(64, 58, 18, Math.PI, 0); c.lineTo(82, 116); c.fill();
   });
 }
 function buildHangGaiCorner(city, sp) {
-  const pts = sp.pts, front = sp.front;
-  const H = front ? 19 : 22, G = 4.4;
+  const pts = sp.pts;
   const g = new THREE.Group();
-  g.add(ringWalls(pts, 0, G, 4, 1, new THREE.MeshStandardMaterial({ map: cornerShopTex(), roughness: 0.8 })));
-  g.add(ringWalls(pts, G, H, 4, Math.round((H - G) / 3.5), new THREE.MeshStandardMaterial({ map: cornerFacadeTex(), roughness: 0.85 })));
-  g.add(roofSlab(pts, H, 0.4, new THREE.MeshStandardMaterial({ color: 0xd9d6cf, roughness: 0.95 }), 0.3));
-  g.add(roofSlab(pts, G - 0.1, 0.25, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8 }), 0.35));
-  if (front) {
-    const f = faceEdge(pts, { x: -1, z: 0 }, 20);   // the square lies east (−X)
-    if (f) {
-      const fr = new THREE.Group();
-      fr.position.set(f.x, 0, f.z);
-      fr.rotation.y = yawOf(f.nx, f.nz);
-      const w = Math.min(f.L - 3, 44);
-      const slogan = new THREE.Mesh(new THREE.PlaneGeometry(w, 2.4), new THREE.MeshStandardMaterial({
-        map: canvasTex(2048, 112, (c) => {
-          c.fillStyle = '#f6f4ef'; c.fillRect(0, 0, 2048, 112);
-          c.fillStyle = '#c8191b'; c.font = 'bold 84px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
-          c.fillText('ĐẢNG CỘNG SẢN VIỆT NAM QUANG VINH MUÔN NĂM', 1024, 60);
-        }),
-        roughness: 0.6,
-      }));
-      slogan.position.set(0, H - 4.6, 0.45);
-      // café terrace awnings at street level
-      const red = new THREE.MeshStandardMaterial({ color: 0xb3241d, roughness: 0.7 });
-      for (let x = -w / 2 + 3; x < w / 2 - 2; x += 8) {
-        const aw = new THREE.Mesh(new THREE.BoxGeometry(5, 0.15, 1.6), red);
-        aw.position.set(x, 3.3, 0.8); aw.rotation.x = 0.25;
-        fr.add(aw);
-      }
-      // rooftop café: a light pergola and parasols
-      const parasol = new THREE.MeshStandardMaterial({ color: 0xf0e4c8, roughness: 0.8 });
-      for (let x = -w / 2 + 4; x < w / 2 - 3; x += 7) {
-        const p = new THREE.Mesh(new THREE.ConeGeometry(1.4, 0.6, 10), parasol);
-        p.position.set(x, H + 2.4, -2.5);
-        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 2.2, 6), parasol);
-        pole.position.set(x, H + 1.2, -2.5);
-        fr.add(p, pole);
-      }
-      fr.add(slogan);
-      g.add(fr);
+  const white = new THREE.MeshStandardMaterial({ color: 0xf8f6f1, roughness: 0.8 });
+  const f = faceEdge(pts, { x: -1, z: 0 }, 15);   // the square lies east (−X)
+  const fr = new THREE.Group();
+  if (f) { fr.position.set(f.x, 0, f.z); fr.rotation.y = yawOf(f.nx, f.nz); g.add(fr); }
+  const parasols = (y, z, w, step) => {
+    const cloth = [new THREE.MeshStandardMaterial({ color: 0xf0e4c8, roughness: 0.8 }), new THREE.MeshStandardMaterial({ color: 0xc8191b, roughness: 0.8 })];
+    const pot = new THREE.MeshStandardMaterial({ color: 0x8a5a3a, roughness: 0.9 });
+    const leaf = new THREE.MeshStandardMaterial({ color: 0x3f7a2e, roughness: 0.9, flatShading: true });
+    let k = 0;
+    for (let x = -w / 2 + 2.5; x < w / 2 - 2; x += step, k++) {
+      const p = new THREE.Mesh(new THREE.ConeGeometry(1.4, 0.55, 10), cloth[k % 2]); p.position.set(x, y + 2.3, z);
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 2.2, 6), cloth[0]); pole.position.set(x, y + 1.1, z);
+      const pl = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.22, 0.5, 8), pot); pl.position.set(x + step / 2, y + 0.25, z + 0.6);
+      const bush = new THREE.Mesh(new THREE.IcosahedronGeometry(0.55, 1), leaf); bush.position.set(x + step / 2, y + 0.9, z + 0.6); bush.scale.y = 1.3;
+      fr.add(p, pole, pl, bush);
     }
+  };
+  if (sp.front) {
+    // three-storey range: shops, arched floor, set-back glass café; letters on the roof
+    const G = 4.4, F2 = 8.4;
+    g.add(ringWalls(pts, 0, G, 16, 1, new THREE.MeshStandardMaterial({ map: shopFrontsTex(), roughness: 0.75 })));
+    g.add(ringWalls(pts, G, F2, 4, 1, new THREE.MeshStandardMaterial({ map: archFloorTex(), roughness: 0.8 })));
+    g.add(roofSlab(pts, G - 0.1, 0.25, white, 0.35));
+    g.add(roofSlab(pts, F2, 0.35, white, 0.3));
+    if (f) {
+      const w = f.L - 1.5;
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(w, 0.9, 0.2), white); rail.position.set(0, F2 + 0.8, -0.1);
+      const cafe = new THREE.Mesh(new THREE.BoxGeometry(w - 1, 3.0, 4.2), new THREE.MeshStandardMaterial({ map: glassCafeTex(), roughness: 0.4 }));
+      cafe.material.map.repeat.set(Math.round(w / 4), 1);
+      cafe.position.set(0, F2 + 0.35 + 1.5, -1.4 - 2.1);
+      const croof = new THREE.Mesh(new THREE.BoxGeometry(w - 0.6, 0.25, 4.6), white); croof.position.set(0, F2 + 0.35 + 3.12, -3.5);
+      const letters = new THREE.Mesh(new THREE.PlaneGeometry(w - 2, (w - 2) * 160 / 2048 * 1.0), new THREE.MeshStandardMaterial({ map: sloganLettersTex(), transparent: true, alphaTest: 0.4, side: THREE.DoubleSide, roughness: 0.5 }));
+      letters.position.set(0, F2 + 0.35 + 3.25 + (w - 2) * 160 / 2048 / 2, -1.5);
+      letters.castShadow = true;
+      const posts = [];
+      for (let x = -w / 2 + 2; x < w / 2 - 1.5; x += 3) posts.push(beam(new THREE.Vector3(x, F2 + 3.6, -1.6), new THREE.Vector3(x, F2 + 3.6 + 1.2, -1.6), 0.06, 0.06));
+      if (posts.length) fr.add(new THREE.Mesh(mergeGeometries(posts), new THREE.MeshStandardMaterial({ color: 0x555555, metalness: 0.6, roughness: 0.4 })));
+      fr.add(rail, cafe, croof, letters);
+      // striped awnings over the shop windows
+      const awn = new THREE.MeshStandardMaterial({ color: 0xc8191b, roughness: 0.7 });
+      for (let x = -w / 2 + 2; x < w / 2 - 1.5; x += 4) { const a = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.12, 1.3), awn); a.position.set(x, 3.6, 0.7); a.rotation.x = 0.3; fr.add(a); }
+    }
+  } else {
+    // the taller block behind: arched storeys and a slate mansard with dormers, café on the roof
+    const G = 4.4, top = 17.2, H = 20.6;
+    g.add(ringWalls(pts, 0, G, 16, 1, new THREE.MeshStandardMaterial({ map: shopFrontsTex(), roughness: 0.75 })));
+    g.add(ringWalls(pts, G, top, 4, Math.round((top - G) / 3.4), new THREE.MeshStandardMaterial({ map: archFloorTex(), roughness: 0.8 })));
+    g.add(ringWalls(pts, top + 0.4, H, 4, 1, new THREE.MeshStandardMaterial({ map: mansardTex(), roughness: 0.8 })));
+    g.add(roofSlab(pts, top, 0.4, white, 0.4));
+    g.add(roofSlab(pts, H, 0.3, new THREE.MeshStandardMaterial({ color: 0x4a4e53, roughness: 0.9 })));
+    if (f) parasols(H + 0.3, -2.2, f.L, 4.5);
   }
   g.traverse((m) => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
   return g;
