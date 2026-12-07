@@ -149,6 +149,8 @@ export function buildLandmarks(city) {
       colliders.add(buildPostOffice(sp));
     } else if (sp.kind === 'trangTien') {
       colliders.add(buildTrangTien(sp));
+    } else if (sp.kind === 'hangGaiCorner') {
+      colliders.add(buildHangGaiCorner(city, sp));
     } else if (sp.kind === 'camTu') {
       colliders.add(buildCamTu(city, sp));
     } else if (sp.kind === 'temple' && /Bà Kiệu/i.test(sp.name || '')) {
@@ -1337,6 +1339,10 @@ function linesTex(lines, bg, fg, w, h, font) {
 }
 // one quad per footprint edge; u counts bays of bayW metres, v runs 0..vRep from y0 to y1
 function ringWalls(pts, y0, y1, bayW, vRep, mat) {
+  // wind the ring so u runs left to right seen from outside (lettering reads the right way round)
+  let area = 0;
+  for (let i = 0; i < pts.length - 1; i++) area += pts[i].x * pts[i + 1].z - pts[i + 1].x * pts[i].z;
+  if (area > 0) pts = pts.slice().reverse();
   const pos = [], uv = [];
   let u = 0;
   for (let i = 0; i < pts.length - 1; i++) {
@@ -1628,19 +1634,11 @@ function buildTrangTien(sp) {
   const cream = new THREE.MeshStandardMaterial({ color: 0xf6eedc, roughness: 0.7 });
   g.add(roofSlab(pts, 16.4, 0.55, cream, 0.45));
   g.add(roofSlab(pts, 5.4, 0.3, cream, 0.3));
-  // gold lettering over the main entrance on the lake side (north, +Z)
-  const f = faceEdge(pts, { x: 0, z: 1 }, 12);
-  if (f) {
-    const fr = new THREE.Group();
-    fr.position.set(f.x, 0, f.z);
-    fr.rotation.y = yawOf(f.nx, f.nz);
-    const sign = new THREE.Mesh(new THREE.PlaneGeometry(11, 1.3), new THREE.MeshStandardMaterial({ map: linesTex(['TRÀNG TIỀN PLAZA'], '#1d1b19', '#e3c27a', 1024, 120, 84), roughness: 0.35, metalness: 0.3 }));
-    sign.position.set(0, 6.6, 0.35);
-    const canopy = new THREE.Mesh(new THREE.BoxGeometry(8, 0.25, 2.2), new THREE.MeshStandardMaterial({ color: 0x1f1d1b, roughness: 0.4, metalness: 0.5 }));
-    canopy.position.set(0, 4.6, 1.1);
-    fr.add(sign, canopy);
-    g.add(fr);
-  }
+  // grand entrances: the main one on the lake side (north, +Z) under the gilt name, another on Hàng Bài (east)
+  const fN = faceEdge(pts, { x: 0, z: 1 }, 12);
+  if (fN) g.add(plazaEntrance(fN, true));
+  const fE = faceEdge(pts, { x: -1, z: 0 }, 20);
+  if (fE && (!fN || Math.hypot(fE.x - fN.x, fE.z - fN.z) > 5)) g.add(plazaEntrance(fE, true));
   g.traverse((m) => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
   return g;
 }
@@ -1857,85 +1855,179 @@ function buildCamTu(city, sp) {
   return g;
 }
 
-// Quảng trường Đông Kinh Nghĩa Thục as it is after the 2025 clearance: an open paved square round
-// the fountain, stone benches, granite planters, lamps and the name stone
+// Quảng trường Đông Kinh Nghĩa Thục as it is after the 2025 clearance: open paving, and in the middle a
+// round island with a low curb, a ring of flowers and a basin with a two-tier fountain. No trees or
+// monuments stand in the square itself.
+function flowerTex() {
+  return canvasTex(256, 64, (g) => {
+    g.fillStyle = '#3f6e2a'; g.fillRect(0, 0, 256, 64);
+    for (let i = 0; i < 700; i++) {
+      g.fillStyle = ['#d8322a', '#f2c230', '#e8692a', '#f4f0e8', '#c4245a'][i % 5];
+      g.beginPath(); g.arc(Math.random() * 256, Math.random() * 64, 1.5 + Math.random() * 1.5, 0, Math.PI * 2); g.fill();
+    }
+  });
+}
 function buildDongKinhSquare(city, f) {
   const g = new THREE.Group();
-  const granite = new THREE.MeshStandardMaterial({ color: 0x8d8a84, roughness: 0.85 });
-  const darkG = new THREE.MeshStandardMaterial({ color: 0x4d4c4a, roughness: 0.6 });
-  const nearRoad = (x, z, pad) => city.driveWays.some((wy) => wy.pts.some((p, i) => i > 0 && segDist(x, z, wy.pts[i - 1], p) < wy.width / 2 + pad));
-  const r = Math.max(3, f.r);
-  const rim = new THREE.Mesh(new THREE.CylinderGeometry(r + 0.45, r + 0.6, 0.55, 48, 1, true), granite);
-  rim.material.side = THREE.DoubleSide;
-  rim.position.set(f.x, 0.27, f.z);
-  const lip = new THREE.Mesh(new THREE.TorusGeometry(r + 0.5, 0.18, 8, 48), granite);
-  lip.rotation.x = Math.PI / 2; lip.position.set(f.x, 0.55, f.z);
-  const water = new THREE.Mesh(new THREE.CircleGeometry(r + 0.45, 48), new THREE.MeshStandardMaterial({ color: 0x7fa6ad, roughness: 0.15, metalness: 0.2 }));
-  water.rotation.x = -Math.PI / 2; water.position.set(f.x, 0.4, f.z);
-  const jetMat = new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.55, roughness: 0.2, depthWrite: false });
-  const jet = new THREE.Mesh(new THREE.ConeGeometry(0.35, 3.2, 12, 1, true), jetMat);
-  jet.position.set(f.x, 0.4 + 1.6, f.z);
-  jet.userData.noCollide = true;
-  g.add(rim, lip, water, jet);
-  for (let k = 0; k < 10; k++) {
-    const a = (k / 10) * Math.PI * 2;
-    const j = new THREE.Mesh(new THREE.ConeGeometry(0.12, 1.3, 8, 1, true), jetMat);
-    j.position.set(f.x + Math.sin(a) * r * 0.65, 1.05, f.z + Math.cos(a) * r * 0.65);
-    j.rotation.set(Math.cos(a) * -0.35, 0, Math.sin(a) * 0.35);
+  const granite = new THREE.MeshStandardMaterial({ color: 0xb9b4aa, roughness: 0.85 });
+  const darkStone = new THREE.MeshStandardMaterial({ color: 0x7a746a, roughness: 0.8 });
+  const r = Math.max(3, f.r);            // basin radius
+  const R = r + 4.2;                      // the paved island
+  const at = (m, y) => { m.position.set(f.x, y, f.z); g.add(m); return m; };
+  const island = at(new THREE.Mesh(new THREE.CylinderGeometry(R, R + 0.1, 0.18, 64), new THREE.MeshStandardMaterial({ map: plasterTex('#cfc8ba', false), roughness: 0.95 })), 0.09);
+  island.userData.noCollide = true;
+  const curb = at(new THREE.Mesh(new THREE.TorusGeometry(R, 0.16, 6, 64), granite), 0.18);
+  curb.rotation.x = Math.PI / 2;
+  // flower ring on a low planter wall round the basin
+  const ringIn = r + 0.6, ringOut = r + 1.9;
+  const wallO = at(new THREE.Mesh(new THREE.CylinderGeometry(ringOut, ringOut, 0.55, 64, 1, true), granite), 0.45);
+  wallO.material.side = THREE.DoubleSide;
+  const fl = new THREE.RingGeometry(ringIn, ringOut, 64, 1);
+  const ft = flowerTex(); ft.repeat.set(8, 1);
+  const flowers = at(new THREE.Mesh(fl, new THREE.MeshStandardMaterial({ map: ft, roughness: 0.95 })), 0.62);
+  flowers.rotation.x = -Math.PI / 2;
+  // basin: granite lip and water
+  const lipW = at(new THREE.Mesh(new THREE.CylinderGeometry(ringIn, ringIn, 0.7, 64, 1, true), darkStone), 0.5);
+  lipW.material.side = THREE.DoubleSide;
+  const lip = at(new THREE.Mesh(new THREE.TorusGeometry(ringIn, 0.2, 8, 64), granite), 0.86);
+  lip.rotation.x = Math.PI / 2;
+  const water = at(new THREE.Mesh(new THREE.CircleGeometry(ringIn, 64), new THREE.MeshStandardMaterial({ color: 0x6f9aa3, roughness: 0.1, metalness: 0.25 })), 0.55);
+  water.rotation.x = -Math.PI / 2;
+  // two-tier fountain: pedestal, wide lower bowl, slim stem, small upper bowl, finial
+  const lathe = (pts) => new THREE.LatheGeometry(pts.map(([x, y]) => new THREE.Vector2(x, y)), 32);
+  at(new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.75, 1.1, 24), granite), 0.55 + 0.55);
+  at(new THREE.Mesh(lathe([[0, 0], [0.5, 0], [1.4, 0.35], [1.75, 0.6], [1.7, 0.72], [0, 0.6]]), granite), 1.55);
+  at(new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.3, 1.1, 16), granite), 2.25 + 0.55);
+  at(new THREE.Mesh(lathe([[0, 0], [0.25, 0], [0.75, 0.25], [0.9, 0.42], [0.85, 0.5], [0, 0.42]]), granite), 3.3);
+  at(new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 10), granite), 4.0);
+  // water: a plume on top, sheets falling off both bowls, a ring of jets towards the centre
+  const jetMat = new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.5, roughness: 0.2, depthWrite: false });
+  const plume = at(new THREE.Mesh(new THREE.ConeGeometry(0.18, 1.6, 10, 1, true), jetMat), 4.9);
+  plume.userData.noCollide = true;
+  for (const [rr, y0, h] of [[1.72, 0.6, 1.6], [0.88, 2.4, 1.3]]) {
+    const sheet = at(new THREE.Mesh(new THREE.CylinderGeometry(rr, rr + 0.35, h, 32, 1, true), jetMat), y0 + h / 2);
+    sheet.position.y = y0 + 1.0 + (rr > 1 ? 0 : 1.2) - h / 2;
+    sheet.userData.noCollide = true;
+  }
+  for (let k = 0; k < 12; k++) {
+    const a = (k / 12) * Math.PI * 2;
+    const j = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.07, 2.2, 6, 1, true), jetMat);
+    j.position.set(f.x + Math.sin(a) * (ringIn - 0.6), 1.4, f.z + Math.cos(a) * (ringIn - 0.6));
+    j.rotation.set(Math.cos(a) * 0.55, 0, -Math.sin(a) * 0.55);
     j.userData.noCollide = true;
     g.add(j);
   }
-  const clear = [];
-  const shrub = new THREE.MeshStandardMaterial({ color: 0x3f6f2c, roughness: 0.9, flatShading: true });
-  const lampMat = new THREE.MeshStandardMaterial({ color: 0x23272a, roughness: 0.5, metalness: 0.6 });
-  const globe = new THREE.MeshStandardMaterial({ color: 0xfff6dd, emissive: 0xfff0c8, emissiveIntensity: 0.5, roughness: 0.3 });
-  for (let k = 0; k < 8; k++) {
-    const a = (k / 8) * Math.PI * 2 + Math.PI / 8;
-    const bx = f.x + Math.sin(a) * (r + 5), bz = f.z + Math.cos(a) * (r + 5);
-    if (!nearRoad(bx, bz, 1.5)) {
-      const b = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.45, 0.55), granite);
-      b.position.set(bx, 0.23, bz); b.rotation.y = a + Math.PI / 2;
-      g.add(b);
-    }
-    const pa = a + Math.PI / 8;
-    const px = f.x + Math.sin(pa) * (r + 10), pz = f.z + Math.cos(pa) * (r + 10);
-    if (!nearRoad(px, pz, 2) && !city.isWater(px, pz)) {
-      const pl = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.6, 2.4), granite);
-      pl.position.set(px, 0.3, pz); pl.rotation.y = a;
-      const s = new THREE.Mesh(new THREE.IcosahedronGeometry(0.95, 1), shrub);
-      s.position.set(px, 1.1, pz); s.scale.y = 0.75;
-      g.add(pl, s);
-      clear.push({ x: px, z: pz, r: 1.8 });
-    }
-    if (k % 2 === 0) {
-      const lx = f.x + Math.sin(a) * (r + 7.5), lz = f.z + Math.cos(a) * (r + 7.5);
-      if (!nearRoad(lx, lz, 1)) {
-        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.12, 4, 8), lampMat);
-        post.position.set(lx, 2, lz);
-        const gl = new THREE.Mesh(new THREE.SphereGeometry(0.28, 12, 8), globe);
-        gl.position.set(lx, 4.2, lz);
-        g.add(post, gl);
-      }
-    }
-  }
-  // the name stone, on whichever side of the fountain has room, its face turned to the fountain
-  for (const [dx, dz] of [[0, 1], [1, 0], [-1, 0], [0, -1]]) {
-    const sx = f.x + dx * (r + 13), sz = f.z + dz * (r + 13);
-    if (nearRoad(sx, sz, 2.5) || city.isWater(sx, sz)) continue;
-    const st = new THREE.Group();
-    const base = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.4, 1.4), granite); base.position.y = 0.2;
-    const slab = new THREE.Mesh(new THREE.BoxGeometry(3.8, 1.7, 0.5), darkG); slab.position.y = 1.25;
-    const txt = new THREE.Mesh(new THREE.PlaneGeometry(3.5, 1.4), new THREE.MeshStandardMaterial({ map: linesTex(['QUẢNG TRƯỜNG', 'ĐÔNG KINH NGHĨA THỤC'], '#3f3e3c', '#e6c983', 512, 200, 44), roughness: 0.5 }));
-    txt.position.set(0, 1.25, 0.26);
-    st.add(base, slab, txt);
-    st.position.set(sx, 0, sz);
-    st.rotation.y = Math.atan2(-dx, -dz);
-    g.add(st);
-    clear.push({ x: sx, z: sz, r: 3 });
-    break;
-  }
-  clear.push({ x: f.x, z: f.z, r: r + 6 });
-  city.treeClear = (city.treeClear || []).concat(clear);
+  // keep the generated trees off the whole square
+  city.treeClear = (city.treeClear || []).concat([{ x: f.x, z: f.z, r: 22 }]);
   g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
   return g;
+}
+
+// The white corner block on Lê Thái Tổ at Hàng Gai, facing the square: cafés and shops at street
+// level, balconied upper floors, and right across its front the big red slogan
+// "ĐẢNG CỘNG SẢN VIỆT NAM QUANG VINH MUÔN NĂM".
+function cornerFacadeTex() {
+  return canvasTex(128, 128, (g) => {
+    g.fillStyle = '#f3f1ec'; g.fillRect(0, 0, 128, 128);
+    grain(g, 128, 128, 1200, 0.04);
+    g.fillStyle = '#2d363c';
+    g.beginPath(); g.moveTo(34, 104); g.lineTo(34, 40); g.arc(64, 40, 30, Math.PI, 0); g.lineTo(94, 104); g.fill();
+    g.fillStyle = '#f3f1ec'; g.fillRect(62, 14, 4, 90);
+    g.fillStyle = 'rgba(170,200,215,0.3)'; g.fillRect(37, 42, 23, 30);
+    g.fillStyle = '#dedad2'; g.fillRect(24, 104, 80, 6);
+    g.fillStyle = '#c9c4ba'; for (let x = 26; x < 102; x += 6) g.fillRect(x, 110, 2, 14);
+    g.fillStyle = '#dedad2'; g.fillRect(24, 122, 80, 4);
+  });
+}
+function cornerShopTex() {
+  return canvasTex(128, 128, (g) => {
+    g.fillStyle = '#f3f1ec'; g.fillRect(0, 0, 128, 128);
+    g.fillStyle = '#b3241d'; g.fillRect(0, 6, 128, 24);
+    g.fillStyle = '#f7e7b0'; g.font = 'bold 18px sans-serif'; g.textAlign = 'center'; g.fillText('CAFÉ', 64, 25);
+    g.fillStyle = '#232a2e'; g.fillRect(10, 36, 108, 92);
+    g.fillStyle = 'rgba(255,214,150,0.45)'; g.fillRect(14, 70, 48, 58); g.fillRect(66, 70, 48, 58);
+    g.fillStyle = '#f3f1ec'; g.fillRect(62, 36, 4, 92);
+  });
+}
+function buildHangGaiCorner(city, sp) {
+  const pts = sp.pts, front = sp.front;
+  const H = front ? 19 : 22, G = 4.4;
+  const g = new THREE.Group();
+  g.add(ringWalls(pts, 0, G, 4, 1, new THREE.MeshStandardMaterial({ map: cornerShopTex(), roughness: 0.8 })));
+  g.add(ringWalls(pts, G, H, 4, Math.round((H - G) / 3.5), new THREE.MeshStandardMaterial({ map: cornerFacadeTex(), roughness: 0.85 })));
+  g.add(roofSlab(pts, H, 0.4, new THREE.MeshStandardMaterial({ color: 0xd9d6cf, roughness: 0.95 }), 0.3));
+  g.add(roofSlab(pts, G - 0.1, 0.25, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8 }), 0.35));
+  if (front) {
+    const f = faceEdge(pts, { x: -1, z: 0 }, 20);   // the square lies east (−X)
+    if (f) {
+      const fr = new THREE.Group();
+      fr.position.set(f.x, 0, f.z);
+      fr.rotation.y = yawOf(f.nx, f.nz);
+      const w = Math.min(f.L - 3, 44);
+      const slogan = new THREE.Mesh(new THREE.PlaneGeometry(w, 2.4), new THREE.MeshStandardMaterial({
+        map: canvasTex(2048, 112, (c) => {
+          c.fillStyle = '#f6f4ef'; c.fillRect(0, 0, 2048, 112);
+          c.fillStyle = '#c8191b'; c.font = 'bold 84px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+          c.fillText('ĐẢNG CỘNG SẢN VIỆT NAM QUANG VINH MUÔN NĂM', 1024, 60);
+        }),
+        roughness: 0.6,
+      }));
+      slogan.position.set(0, H - 4.6, 0.45);
+      // café terrace awnings at street level
+      const red = new THREE.MeshStandardMaterial({ color: 0xb3241d, roughness: 0.7 });
+      for (let x = -w / 2 + 3; x < w / 2 - 2; x += 8) {
+        const aw = new THREE.Mesh(new THREE.BoxGeometry(5, 0.15, 1.6), red);
+        aw.position.set(x, 3.3, 0.8); aw.rotation.x = 0.25;
+        fr.add(aw);
+      }
+      // rooftop café: a light pergola and parasols
+      const parasol = new THREE.MeshStandardMaterial({ color: 0xf0e4c8, roughness: 0.8 });
+      for (let x = -w / 2 + 4; x < w / 2 - 3; x += 7) {
+        const p = new THREE.Mesh(new THREE.ConeGeometry(1.4, 0.6, 10), parasol);
+        p.position.set(x, H + 2.4, -2.5);
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 2.2, 6), parasol);
+        pole.position.set(x, H + 1.2, -2.5);
+        fr.add(p, pole);
+      }
+      fr.add(slogan);
+      g.add(fr);
+    }
+  }
+  g.traverse((m) => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
+  return g;
+}
+
+// a grand entrance on a façade edge: two columns, a pediment, gold-framed glass doors and steps
+function plazaEntrance(f, sign) {
+  const fr = new THREE.Group();
+  fr.position.set(f.x, 0, f.z);
+  fr.rotation.y = yawOf(f.nx, f.nz);
+  const cream = new THREE.MeshStandardMaterial({ color: 0xf7f0e0, roughness: 0.6 });
+  const gold = new THREE.MeshStandardMaterial({ color: 0xc9a04e, roughness: 0.35, metalness: 0.7 });
+  const glass = new THREE.MeshStandardMaterial({ color: 0x2a2620, roughness: 0.15, metalness: 0.4, emissive: 0x4a3418, emissiveIntensity: 0.5 });
+  const doors = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 4.2), glass);
+  doors.position.set(0, 2.1, 0.06);
+  const frame = new THREE.Mesh(new THREE.BoxGeometry(5.0, 4.5, 0.12), gold);
+  frame.position.set(0, 2.25, 0.0);
+  for (const x of [-1.15, 0, 1.15]) { const m = new THREE.Mesh(new THREE.BoxGeometry(0.08, 4.2, 0.14), gold); m.position.set(x, 2.1, 0.1); fr.add(m); }
+  for (const sx of [-1, 1]) {
+    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.42, 5.6, 16), cream);
+    col.position.set(sx * 3.3, 2.8, 1.6);
+    const base = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.4, 1.0), cream); base.position.set(sx * 3.3, 0.2, 1.6);
+    fr.add(col, base);
+  }
+  const ent = new THREE.Mesh(new THREE.BoxGeometry(8, 0.7, 2.4), cream);
+  ent.position.set(0, 5.95, 1.0);
+  const ped = new THREE.Shape(); ped.moveTo(-4.3, 0); ped.lineTo(4.3, 0); ped.lineTo(0, 1.3); ped.closePath();
+  const pg = new THREE.Mesh(new THREE.ExtrudeGeometry(ped, { depth: 2.2, bevelEnabled: false }), cream);
+  pg.position.set(0, 6.3, -0.1);
+  const steps = [];
+  for (let i = 0; i < 3; i++) { const s = new THREE.Mesh(new THREE.BoxGeometry(8 - i * 0.6, 0.16, 3.4 - i * 0.6), new THREE.MeshStandardMaterial({ color: 0xd8d0c0, roughness: 0.8 })); s.position.set(0, 0.08 + i * 0.16, 1.7 - i * 0.3); steps.push(s); }
+  fr.add(doors, frame, ent, pg, ...steps);
+  if (sign) {
+    const s = new THREE.Mesh(new THREE.PlaneGeometry(7.4, 0.9), new THREE.MeshStandardMaterial({ map: linesTex(['TRÀNG TIỀN PLAZA'], '#1d1b19', '#e3c27a', 1024, 120, 84), roughness: 0.35, metalness: 0.3 }));
+    s.position.set(0, 5.95, 2.21);
+    fr.add(s);
+  }
+  return fr;
 }

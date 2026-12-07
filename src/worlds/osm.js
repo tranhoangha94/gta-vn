@@ -576,6 +576,9 @@ export class OSMCity {
         if (t.historic === 'memorial' && /Cảm Tử/i.test(name)) { this.special.push({ kind: 'camTu', pts, name }); continue; }
         if (/Bưu điện Hà Nội/i.test(name)) { this.special.push({ kind: 'postOffice', pts, name }); continue; }
         if (/Tràng Tiền Plaza/i.test(name)) { this.special.push({ kind: 'trangTien', pts, name }); continue; }
+        // the white corner block facing Quảng trường Đông Kinh Nghĩa Thục, with the big slogan
+        if (t['addr:street'] === 'Phố Lê Thái Tổ' && t['addr:housenumber'] === '3B') { this.special.push({ kind: 'hangGaiCorner', pts, front: true }); continue; }
+        if (t['addr:street'] === 'Phố Hàng Gai' && t['addr:housenumber'] === '2') { this.special.push({ kind: 'hangGaiCorner', pts, front: false }); continue; }
         {
           const cx = pts.reduce((a, p) => a + p.x, 0) / pts.length, cz = pts.reduce((a, p) => a + p.z, 0) / pts.length;
           if (handRings.some((r) => pointInPoly(cx, cz, r))) continue;
@@ -776,7 +779,7 @@ export class OSMCity {
     const templeIsles = this.islets.filter((isl) => this.special.some((sp) => sp.kind === 'temple' && sp.pts.some((p) => pointInPoly(p.x, p.z, isl.ring))));
     const clear = this.treeClear || [];   // set by landmarks.js (gates, paths, Tháp Bút's hill)
     this.treePts = trees.filter((p) => p.island || (roadClear(p.x, p.z) && !this.isWater(p.x, p.z) && !templeIsles.some((isl) => pointInPoly(p.x, p.z, isl.ring)) && !clear.some((c) => Math.hypot(p.x - c.x, p.z - c.z) < c.r)));
-    this.willows = this.willows.filter((p) => roadClear(p.x, p.z));
+    this.willows = this.willows.filter((p) => roadClear(p.x, p.z) && !clear.some((c) => Math.hypot(p.x - c.x, p.z - c.z) < c.r));
     const treeGroup = buildRealTrees(this.treePts, this.willows);
     group.add(treeGroup);
     // tree trunks in a 16 m grid, for bumping people and cars off them
